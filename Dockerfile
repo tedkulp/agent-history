@@ -16,6 +16,8 @@ RUN apk add --no-cache sqlite ca-certificates tzdata \
 COPY $TARGETPLATFORM/agent-history-hub /usr/local/bin/agent-history-hub
 
 USER 1000:1000
+# The binary defaults to per-user XDG paths; in the image they are the volumes.
+ENV AGENT_HISTORY_DATA=/data AGENT_HISTORY_BACKUP_DIR=/backups
 VOLUME ["/data", "/backups"]
 EXPOSE 8080
 

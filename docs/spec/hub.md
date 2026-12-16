@@ -61,8 +61,8 @@ Env vars only, each with a matching CLI flag. There is no config file.
 | Env | Default | Meaning |
 |---|---|---|
 | `AGENT_HISTORY_LISTEN` | `:8080` | Listen address |
-| `AGENT_HISTORY_DATA` | `/data` | Directory holding `hub.db` (plus `hub.db-wal`, `hub.db-shm`) |
-| `AGENT_HISTORY_BACKUP_DIR` | `/backups` | Backup target |
+| `AGENT_HISTORY_DATA` | `$XDG_DATA_HOME/agent-history/hub`, else `~/.local/share/agent-history/hub`, on Linux and macOS alike (the Collector's XDG layout). The image sets `/data`. | Directory holding `hub.db` (plus `hub.db-wal`, `hub.db-shm`) |
+| `AGENT_HISTORY_BACKUP_DIR` | `<default data dir>/backups`. The image sets `/backups`. | Backup target |
 | `AGENT_HISTORY_BACKUP_AT` | `03:00` | Daily backup time, container-local (`TZ` is respected). Empty disables scheduled backups. |
 | `AGENT_HISTORY_BACKUP_KEEP` | `7` | Number of scheduled backups kept |
 | `AGENT_HISTORY_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error`. `slog` text to stdout. |
@@ -70,6 +70,8 @@ Env vars only, each with a matching CLI flag. There is no config file.
 | `AGENT_HISTORY_PUBLIC_URL` | unset | Base URL for the web links `/mcp` returns. Unset, each request's scheme and `Host` are used. |
 
 An invalid value (unparseable time, negative keep, bad semver) makes `serve` exit `1` with the reason.
+
+The defaults apply to `serve` and to the side commands (`backup`, `reparse`), so a shell on the same machine finds the service's database. The image's `Dockerfile` sets `AGENT_HISTORY_DATA=/data` and `AGENT_HISTORY_BACKUP_DIR=/backups`. `serve` creates the data and backup directories with mode `0700` when they are missing.
 
 Source: [Hub deployment shape](https://github.com/tedkulp/agent-history/issues/15)
 
@@ -159,6 +161,7 @@ The image, `ghcr.io/tedkulp/agent-history-hub`:
 - Base: `alpine`, with `sqlite` (for debugging with the `sqlite3` shell), `ca-certificates` and `tzdata` (so `TZ` works).
 - The static `agent-history-hub` binary (`CGO_ENABLED=0`).
 - Runs as a baked-in non-root user, uid/gid `1000`.
+- `ENV AGENT_HISTORY_DATA=/data AGENT_HISTORY_BACKUP_DIR=/backups`, both declared as volumes.
 - `ENTRYPOINT ["agent-history-hub"]`, `CMD ["serve"]`, `EXPOSE 8080`.
 - `HEALTHCHECK CMD agent-history-hub healthcheck`.
 

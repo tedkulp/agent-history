@@ -112,8 +112,8 @@ type side struct{ data, backupDir *string }
 
 func sideFlags(fs *flag.FlagSet) side {
 	return side{
-		data:      fs.String("data", envOr("AGENT_HISTORY_DATA", "/data"), "directory holding hub.db"),
-		backupDir: fs.String("backup-dir", envOr("AGENT_HISTORY_BACKUP_DIR", "/backups"), "backup target directory"),
+		data:      fs.String("data", envOr("AGENT_HISTORY_DATA", config.DefaultData(os.Getenv)), "directory holding hub.db"),
+		backupDir: fs.String("backup-dir", envOr("AGENT_HISTORY_BACKUP_DIR", config.DefaultBackupDir(os.Getenv)), "backup target directory"),
 	}
 }
 
@@ -221,6 +221,13 @@ func serve(args []string) error {
 	}
 	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	slog.SetDefault(log)
+
+	// Outside the image the directories are per-user, so keep them private.
+	for _, dir := range []string{cfg.Data, cfg.BackupDir} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
