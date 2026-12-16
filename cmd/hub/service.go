@@ -21,8 +21,6 @@ import (
 // --listen: loopback only, so no history leaves the Machine (hub.md §2.7).
 const serviceListen = "127.0.0.1:7878"
 
-const outdatedMsg = "service definition outdated, run `agent-history-hub service install`"
-
 const serviceUsage = "usage: agent-history-hub service install [--exec <path>] [--listen <addr>] [--data <dir>] [--backup-dir <dir>] | uninstall | start | stop | restart | status"
 
 // installFlags are `service install`'s settings, written into the
@@ -56,33 +54,25 @@ func serviceDefinition(getenv func(string) string, home, exe string, f installFl
 	return service.Definition{
 		Exec:    exe,
 		Home:    home,
-		LogPath: filepath.Join(stateDir(getenv, home), "hub.log"),
+		LogPath: service.Hub.LogPath(getenv, home),
 		Env:     env,
 	}, nil
 }
 
-// stateDir is $XDG_STATE_HOME/agent-history, else ~/.local/state/agent-history,
-// shared with the Collector.
-func stateDir(getenv func(string) string, home string) string {
-	base := getenv("XDG_STATE_HOME")
-	if base == "" {
-		base = filepath.Join(home, ".local", "state")
-	}
-	return filepath.Join(base, "agent-history")
-}
-
 // serviceStatus is the service manager's report, plus a line when the
-// installed definition is older than this binary's template.
+// installed definition is older than this binary's template, or can't be
+// read.
 func serviceStatus(ctx context.Context, m *service.Manager) (string, error) {
 	out, err := m.Status(ctx)
 	if err != nil {
 		return "", err
 	}
 	out = strings.TrimRight(out, "\n") + "\n"
-	if installed, outdated, err := service.Hub.Outdated(m.Path()); err != nil {
-		return "", err
-	} else if installed && outdated {
-		out += outdatedMsg + "\n"
+	switch installed, outdated, err := service.Hub.Outdated(m.Path()); {
+	case err != nil:
+		out += fmt.Sprintf("reading the service definition: %v\n", err)
+	case installed && outdated:
+		out += service.Hub.OutdatedMsg() + "\n"
 	}
 	return out, nil
 }
@@ -91,7 +81,7 @@ func serviceStatus(ctx context.Context, m *service.Manager) (string, error) {
 // binary's template. serve never rewrites it itself.
 func warnOutdated(log *slog.Logger, path string) {
 	if installed, outdated, err := service.Hub.Outdated(path); err == nil && installed && outdated {
-		log.Warn(outdatedMsg)
+		log.Warn(service.Hub.OutdatedMsg())
 	}
 }
 

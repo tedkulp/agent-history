@@ -122,3 +122,15 @@ func TestHubDefaultExecUsesItsShim(t *testing.T) {
 		t.Fatalf("with shim: %q, %v; want %q", got, err, shim)
 	}
 }
+
+func TestLogPath(t *testing.T) {
+	env := map[string]string{}
+	getenv := func(k string) string { return env[k] }
+	if got := Hub.LogPath(getenv, "/Users/ted"); got != "/Users/ted/.local/state/agent-history/hub.log" {
+		t.Fatalf("default hub log %q", got)
+	}
+	env["XDG_STATE_HOME"] = "/s"
+	if got := Collector.LogPath(getenv, "/Users/ted"); got != "/s/agent-history/collector.log" {
+		t.Fatalf("collector log under XDG_STATE_HOME %q", got)
+	}
+}

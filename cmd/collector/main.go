@@ -125,7 +125,7 @@ func run() error {
 	rc.OnRescan = rotateLog
 	svcPath := newServiceManager(os.Getenv, home).Path()
 	if installed, outdated, err := service.Collector.Outdated(svcPath); err == nil && installed && outdated {
-		log.Warn("service definition outdated, run `agent-history service install`")
+		log.Warn(service.Collector.OutdatedMsg())
 	}
 	rc.CheckVersion = execVersionCheck(svcPath, log)
 
@@ -599,7 +599,7 @@ func installService(ctx context.Context, m *service.Manager, getenv func(string)
 	return m.Install(ctx, service.Definition{
 		Exec:    exe,
 		Home:    home,
-		LogPath: filepath.Join(state.DefaultDir(getenv, home), "collector.log"),
+		LogPath: service.Collector.LogPath(getenv, home),
 		Env:     service.Collector.DefinitionEnv(getenv),
 	})
 }

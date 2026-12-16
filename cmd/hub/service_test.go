@@ -60,8 +60,8 @@ func TestServiceDefinitionRejectsBadListen(t *testing.T) {
 	}
 }
 
-// fakeStatus is a launchd Manager whose commands all succeed with "running".
-func fakeStatus(t *testing.T) *service.Manager {
+// fakeLaunchdManager is a launchd Manager whose commands all succeed with "running".
+func fakeLaunchdManager(t *testing.T) *service.Manager {
 	return &service.Manager{
 		Program: service.Hub, OS: "darwin", Home: t.TempDir(), UID: 501,
 		Getenv: func(string) string { return "" },
@@ -70,7 +70,7 @@ func fakeStatus(t *testing.T) *service.Manager {
 }
 
 func TestServiceStatusFlagsAnOutdatedDefinition(t *testing.T) {
-	m := fakeStatus(t)
+	m := fakeLaunchdManager(t)
 	out, err := serviceStatus(context.Background(), m)
 	if err != nil || out != "running\n" {
 		t.Fatalf("nothing installed: %q, %v", out, err)
@@ -84,6 +84,13 @@ func TestServiceStatusFlagsAnOutdatedDefinition(t *testing.T) {
 	os.WriteFile(m.Path(), service.Hub.Plist(service.Definition{Exec: "/x", Home: m.Home}), 0o644)
 	if out, _ := serviceStatus(context.Background(), m); out != "running\n" {
 		t.Fatalf("current: %q", out)
+	}
+	// An unreadable definition still shows the service manager's report.
+	os.Remove(m.Path())
+	os.Mkdir(m.Path(), 0o755)
+	out, err = serviceStatus(context.Background(), m)
+	if err != nil || !strings.HasPrefix(out, "running\nreading the service definition: ") {
+		t.Fatalf("unreadable: %q, %v", out, err)
 	}
 }
 

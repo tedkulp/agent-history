@@ -44,6 +44,8 @@ type Program struct {
 	TemplateVersion int
 	// TemplateKey is the unit's X- key holding TemplateVersion.
 	TemplateKey string
+	// LogName is the log file under the state directory on macOS.
+	LogName string
 	// PassedEnv are the variables copied into the definition when set,
 	// because they move the directories the program uses and a service
 	// manager doesn't see the shell's environment.
@@ -59,6 +61,7 @@ var Collector = Program{
 	Args:            []string{"run"},
 	TemplateVersion: 1,
 	TemplateKey:     "X-AgentHistoryTemplate",
+	LogName:         "collector.log",
 	PassedEnv:       []string{"MISE_DATA_DIR", "XDG_CONFIG_HOME", "XDG_STATE_HOME"},
 }
 
@@ -72,6 +75,7 @@ var Hub = Program{
 	Args:            []string{"serve"},
 	TemplateVersion: 1,
 	TemplateKey:     "X-AgentHistoryHubTemplate",
+	LogName:         "hub.log",
 	PassedEnv:       []string{"MISE_DATA_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"},
 }
 
@@ -129,6 +133,23 @@ func (p Program) ResolveExec(getenv func(string) string, home, exe string) (stri
 		return "", fmt.Errorf("finding this binary: %w; pass --exec <path>", err)
 	}
 	return p.DefaultExec(getenv, home, self)
+}
+
+// LogPath is where launchd sends the program's output on macOS:
+// $XDG_STATE_HOME/agent-history/<LogName>, defaulting to
+// ~/.local/state/agent-history/<LogName>.
+func (p Program) LogPath(getenv func(string) string, home string) string {
+	base := getenv("XDG_STATE_HOME")
+	if base == "" {
+		base = filepath.Join(home, ".local", "state")
+	}
+	return filepath.Join(base, "agent-history", p.LogName)
+}
+
+// OutdatedMsg is the warning for an installed definition older than this
+// binary's template.
+func (p Program) OutdatedMsg() string {
+	return "service definition outdated, run `" + p.Name + " service install`"
 }
 
 // within reports whether path is inside dir, comparing them with symlinks
