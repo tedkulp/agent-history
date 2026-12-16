@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -43,30 +44,64 @@ const DefaultListen = ":8080"
 
 var levels = map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError}
 
-// setting is one env var and its matching flag. parse validates the value
-// and stores it in the Config.
+// DefaultDataDir is the data directory when neither AGENT_HISTORY_DATA nor
+// --data is set: $XDG_DATA_HOME/agent-history/hub, else
+// ~/.local/share/agent-history/hub, on Linux and macOS alike. It is "" when
+// neither XDG_DATA_HOME nor HOME is set. The image sets /data instead.
+func DefaultDataDir(getenv func(string) string) string {
+	base := getenv("XDG_DATA_HOME")
+	if base == "" {
+		home := getenv("HOME")
+		if home == "" {
+			return ""
+		}
+		base = filepath.Join(home, ".local", "share")
+	}
+	return filepath.Join(base, "agent-history", "hub")
+}
+
+// DefaultBackupDir is the backup directory when neither
+// AGENT_HISTORY_BACKUP_DIR nor --backup-dir is set: backups under
+// DefaultDataDir. The image sets /backups instead.
+func DefaultBackupDir(getenv func(string) string) string {
+	data := DefaultDataDir(getenv)
+	if data == "" {
+		return ""
+	}
+	return filepath.Join(data, "backups")
+}
+
+// setting is one env var and its matching flag. def gives the default from
+// the environment; parse validates the value and stores it in the Config.
 type setting struct {
-	env, flag, def, usage string
-	parse                 func(v string, c *Config) error
+	env, flag string
+	def       func(getenv func(string) string) string
+	usage     string
+	parse     func(v string, c *Config) error
+}
+
+// fixed is a default that does not depend on the environment.
+func fixed(v string) func(func(string) string) string {
+	return func(func(string) string) string { return v }
 }
 
 var settings = []setting{
-	{"AGENT_HISTORY_LISTEN", "listen", DefaultListen, "listen address", func(v string, c *Config) error {
+	{"AGENT_HISTORY_LISTEN", "listen", fixed(DefaultListen), "listen address", func(v string, c *Config) error {
 		if _, _, err := splitListen(v); err != nil {
 			return err
 		}
 		c.Listen = v
 		return nil
 	}},
-	{"AGENT_HISTORY_DATA", "data", "/data", "directory holding hub.db", func(v string, c *Config) error {
+	{"AGENT_HISTORY_DATA", "data", DefaultDataDir, "directory holding hub.db", func(v string, c *Config) error {
 		c.Data = v
-		return notEmpty(v)
+		return notEmptyDir(v)
 	}},
-	{"AGENT_HISTORY_BACKUP_DIR", "backup-dir", "/backups", "backup target directory", func(v string, c *Config) error {
+	{"AGENT_HISTORY_BACKUP_DIR", "backup-dir", DefaultBackupDir, "backup target directory", func(v string, c *Config) error {
 		c.BackupDir = v
-		return notEmpty(v)
+		return notEmptyDir(v)
 	}},
-	{"AGENT_HISTORY_BACKUP_AT", "backup-at", "03:00", "daily backup time HH:MM, empty to disable", func(v string, c *Config) error {
+	{"AGENT_HISTORY_BACKUP_AT", "backup-at", fixed("03:00"), "daily backup time HH:MM, empty to disable", func(v string, c *Config) error {
 		if v == "" {
 			return nil
 		}
@@ -77,7 +112,7 @@ var settings = []setting{
 		c.BackupAt = &TimeOfDay{Hour: t.Hour(), Minute: t.Minute()}
 		return nil
 	}},
-	{"AGENT_HISTORY_BACKUP_KEEP", "backup-keep", "7", "number of scheduled backups kept", func(v string, c *Config) error {
+	{"AGENT_HISTORY_BACKUP_KEEP", "backup-keep", fixed("7"), "number of scheduled backups kept", func(v string, c *Config) error {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 {
 			return fmt.Errorf("%q is not a whole number 0 or more", v)
@@ -85,7 +120,7 @@ var settings = []setting{
 		c.BackupKeep = n
 		return nil
 	}},
-	{"AGENT_HISTORY_LOG_LEVEL", "log-level", "info", "debug | info | warn | error", func(v string, c *Config) error {
+	{"AGENT_HISTORY_LOG_LEVEL", "log-level", fixed("info"), "debug | info | warn | error", func(v string, c *Config) error {
 		level, ok := levels[strings.ToLower(v)]
 		if !ok {
 			return fmt.Errorf("%q is not one of debug, info, warn, error", v)
@@ -93,12 +128,12 @@ var settings = []setting{
 		c.LogLevel = level
 		return nil
 	}},
-	{"AGENT_HISTORY_MIN_COLLECTOR_VERSION", "min-collector-version", "", "raise the minimum Collector version", func(v string, c *Config) error {
+	{"AGENT_HISTORY_MIN_COLLECTOR_VERSION", "min-collector-version", fixed(""), "raise the minimum Collector version", func(v string, c *Config) error {
 		var err error
 		c.MinCollectorVersion, err = protocol.EffectiveMinCollectorVersion(v)
 		return err
 	}},
-	{"AGENT_HISTORY_PUBLIC_URL", "public-url", "", "base URL for links the Hub hands out, such as https://history.example.com", func(v string, c *Config) error {
+	{"AGENT_HISTORY_PUBLIC_URL", "public-url", fixed(""), "base URL for links the Hub hands out, such as https://history.example.com", func(v string, c *Config) error {
 		if v == "" {
 			return nil
 		}
@@ -111,9 +146,11 @@ var settings = []setting{
 	}},
 }
 
-func notEmpty(v string) error {
+// notEmptyDir rejects an empty directory, which is also what a default
+// becomes with neither XDG_DATA_HOME nor HOME set.
+func notEmptyDir(v string) error {
 	if v == "" {
-		return errors.New("must not be empty")
+		return errors.New("must not be empty (with neither XDG_DATA_HOME nor HOME set there is no default)")
 	}
 	return nil
 }
@@ -123,9 +160,10 @@ func notEmpty(v string) error {
 // invalid setting: the flag when it was given, else the env var.
 func Parse(args []string, lookupEnv func(string) (string, bool)) (Config, error) {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	getenv := func(k string) string { v, _ := lookupEnv(k); return v }
 	values := make([]*string, len(settings))
 	for i, s := range settings {
-		def := s.def
+		def := s.def(getenv)
 		if v, ok := lookupEnv(s.env); ok {
 			def = v
 		}

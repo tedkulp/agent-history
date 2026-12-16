@@ -6,22 +6,26 @@ import (
 	"testing"
 )
 
+// env is a lookupEnv over kv, with HOME set to /home/ted unless kv sets it.
 func env(kv map[string]string) func(string) (string, bool) {
 	return func(k string) (string, bool) {
 		v, ok := kv[k]
+		if !ok && k == "HOME" {
+			return "/home/ted", true
+		}
 		return v, ok
 	}
 }
 
 func TestDefaults(t *testing.T) {
-	c, err := Parse(nil, env(nil))
+	c, err := Parse(nil, env(map[string]string{"HOME": "/home/ted"}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := Config{
 		Listen:              ":8080",
-		Data:                "/data",
-		BackupDir:           "/backups",
+		Data:                "/home/ted/.local/share/agent-history/hub",
+		BackupDir:           "/home/ted/.local/share/agent-history/hub/backups",
 		BackupAt:            &TimeOfDay{Hour: 3, Minute: 0},
 		BackupKeep:          7,
 		LogLevel:            slog.LevelInfo,
@@ -36,6 +40,59 @@ func TestDefaults(t *testing.T) {
 	}
 	if c.MinCollectorVersion == "" {
 		t.Error("MinCollectorVersion is empty; want the compiled-in floor")
+	}
+}
+
+func TestDataDefaultsToXDGDataHome(t *testing.T) {
+	c, err := Parse(nil, env(map[string]string{"HOME": "/home/ted", "XDG_DATA_HOME": "/xdg/data"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Data != "/xdg/data/agent-history/hub" || c.BackupDir != "/xdg/data/agent-history/hub/backups" {
+		t.Errorf("Data = %q, BackupDir = %q; want them under /xdg/data/agent-history/hub", c.Data, c.BackupDir)
+	}
+}
+
+func TestDataEnvWinsOverXDGAndHome(t *testing.T) {
+	c, err := Parse(nil, env(map[string]string{
+		"HOME":                     "/home/ted",
+		"XDG_DATA_HOME":            "/xdg/data",
+		"AGENT_HISTORY_DATA":       "/data",
+		"AGENT_HISTORY_BACKUP_DIR": "/backups",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Data != "/data" || c.BackupDir != "/backups" {
+		t.Errorf("Data = %q, BackupDir = %q; want /data and /backups", c.Data, c.BackupDir)
+	}
+}
+
+func TestDefaultDataDir(t *testing.T) {
+	cases := []struct {
+		env        map[string]string
+		data, back string
+	}{
+		{map[string]string{"HOME": "/home/ted"}, "/home/ted/.local/share/agent-history/hub", "/home/ted/.local/share/agent-history/hub/backups"},
+		{map[string]string{"HOME": "/home/ted", "XDG_DATA_HOME": "/xdg"}, "/xdg/agent-history/hub", "/xdg/agent-history/hub/backups"},
+		{map[string]string{"HOME": "/home/ted", "XDG_DATA_HOME": ""}, "/home/ted/.local/share/agent-history/hub", "/home/ted/.local/share/agent-history/hub/backups"},
+		{nil, "", ""},
+	}
+	for _, tc := range cases {
+		getenv := func(k string) string { return tc.env[k] }
+		if got := DefaultDataDir(getenv); got != tc.data {
+			t.Errorf("DefaultDataDir(%v) = %q, want %q", tc.env, got, tc.data)
+		}
+		if got := DefaultBackupDir(getenv); got != tc.back {
+			t.Errorf("DefaultBackupDir(%v) = %q, want %q", tc.env, got, tc.back)
+		}
+	}
+}
+
+func TestNoHomeAndNoXDGNamesTheSetting(t *testing.T) {
+	_, err := Parse(nil, func(string) (string, bool) { return "", false })
+	if err == nil || !strings.Contains(err.Error(), "AGENT_HISTORY_DATA") || !strings.Contains(err.Error(), "XDG_DATA_HOME") {
+		t.Errorf("error %v does not name AGENT_HISTORY_DATA and XDG_DATA_HOME", err)
 	}
 }
 

@@ -32,14 +32,16 @@ Everything is set with env vars. There is no config file. Each has a matching `s
 | Env | Default | Meaning |
 |---|---|---|
 | `AGENT_HISTORY_LISTEN` | `:8080` | Listen address |
-| `AGENT_HISTORY_DATA` | `/data` | Directory holding `hub.db` |
-| `AGENT_HISTORY_BACKUP_DIR` | `/backups` | Backup target |
+| `AGENT_HISTORY_DATA` | `$XDG_DATA_HOME/agent-history/hub`, else `~/.local/share/agent-history/hub` (Linux and macOS). The image sets `/data`. | Directory holding `hub.db` |
+| `AGENT_HISTORY_BACKUP_DIR` | `backups` under the default data directory. The image sets `/backups`. | Backup target |
 | `AGENT_HISTORY_BACKUP_AT` | `03:00` | Daily backup time in the container's `TZ`. Empty disables scheduled backups. |
 | `AGENT_HISTORY_BACKUP_KEEP` | `7` | Number of scheduled backups kept |
 | `AGENT_HISTORY_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `AGENT_HISTORY_MIN_COLLECTOR_VERSION` | unset | Raises the minimum Collector version the Hub accepts |
 | `AGENT_HISTORY_PUBLIC_URL` | unset | Base URL of the web UI, such as `https://history.example.com`, for the links the MCP endpoint returns. Unset, links use the scheme and host each request arrived on. |
 | `TZ` | UTC | Time zone for the Web UI and the backup schedule |
+
+The Docker image sets `AGENT_HISTORY_DATA=/data` and `AGENT_HISTORY_BACKUP_DIR=/backups`, so a container uses its volumes. Outside the image, `serve` creates both directories (mode `0700`) if they are missing, and `agent-history-hub backup` and `reparse` find the same database from a shell as the running Hub.
 
 An invalid value stops `serve` with exit code 1 and names the setting, e.g. `agent-history-hub: AGENT_HISTORY_BACKUP_AT: "3am" is not a time like 03:00`.
 
