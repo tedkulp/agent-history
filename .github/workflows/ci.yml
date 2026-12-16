@@ -36,7 +36,8 @@ jobs:
           version: "~> v2"
           args: release --snapshot --clean
       # ADR 0002: each of the four archives holds both executables, side by
-      # side, so mise's github: backend shims both.
+      # side, so mise's github: backend shims both. The count and binary
+      # names follow builds in .goreleaser.yaml.
       - name: Check archives hold both binaries
         run: |
           set -euo pipefail

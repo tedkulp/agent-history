@@ -1,4 +1,4 @@
-# One lockstep vX.Y.Z tag releases the Collector archives and the Hub image
+# One lockstep vX.Y.Z tag releases the archives (Collector + Hub) and the Hub image
 # (README.md §5). CI runs `goreleaser release --snapshot`, which
 # builds all of it and publishes nothing.
 version: 2
