@@ -130,6 +130,14 @@ func (f side) open(ctx context.Context) (*store.Store, error) {
 	if *f.data == "" || *f.backupDir == "" {
 		return nil, errors.New("--data and --backup-dir must not be empty (with neither XDG_DATA_HOME nor HOME set there is no default)")
 	}
+	// Only serve creates hub.db: a wrong --data or AGENT_HISTORY_DATA here
+	// would otherwise make an empty database next to the real one.
+	db := filepath.Join(*f.data, "hub.db")
+	if _, err := os.Stat(db); errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("no Hub database at %s: point --data or AGENT_HISTORY_DATA at the running Hub's data directory", db)
+	} else if err != nil {
+		return nil, err
+	}
 	return store.OpenWith(ctx, *f.data, parsers, store.Options{BackupDir: *f.backupDir})
 }
 
@@ -231,12 +239,17 @@ func serve(args []string) error {
 	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	slog.SetDefault(log)
 	// A per-user service restarts into a new binary after an upgrade
-	// (hub.md §4.12); without one there is nothing to check.
+	// (hub.md §4.12). A Hub the service didn't start has nothing to restart
+	// it, so it doesn't check.
 	var checkVersion func(context.Context) (string, error)
 	if home, err := os.UserHomeDir(); err == nil {
 		svcPath := serviceManager(home).Path()
 		warnOutdated(log, svcPath)
-		checkVersion = service.VersionCheck(svcPath, log)
+		if os.Getenv(service.ServiceEnv) == "1" {
+			checkVersion = service.VersionCheck(svcPath, log)
+		} else {
+			log.Info("not started by the service, not checking for new versions")
+		}
 	}
 
 	// The default directories are per-user, so keep them private.

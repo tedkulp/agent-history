@@ -37,9 +37,10 @@ func (b *syncBuffer) String() string {
 
 // installFakeService points HOME and XDG_CONFIG_HOME at a temporary
 // directory and writes a Hub service definition there running a script that
-// prints version.
+// prints version. It marks this process as started by the service.
 func installFakeService(t *testing.T, version string) {
 	t.Helper()
+	t.Setenv(service.ServiceEnv, "1")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
@@ -111,11 +112,34 @@ func TestServeKeepsRunningWhenTheServiceBinaryIsTheSameVersion(t *testing.T) {
 	}
 }
 
+func TestServeRunsNoUpgradeCheckWhenNotStartedByTheService(t *testing.T) {
+	shortUpgradeInterval(t)
+	installFakeService(t, "99.0.0")
+	t.Setenv(service.ServiceEnv, "")
+	data, backups := t.TempDir(), t.TempDir()
+	addr := freeAddr(t)
+	errc := make(chan error, 1)
+	go func() {
+		errc <- serve([]string{"--listen", addr, "--data", data, "--backup-dir", backups, "--backup-at", ""})
+	}()
+	waitHealthy(t, addr, errc)
+	select {
+	case err := <-errc:
+		t.Fatalf("hand-run serve exited (%v) on the service binary's version", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	syscall.Kill(os.Getpid(), syscall.SIGTERM)
+	if err := <-errc; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestServeRunsNoUpgradeCheckWithoutAServiceDefinition(t *testing.T) {
 	shortUpgradeInterval(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv(service.ServiceEnv, "1")
 	data, backups := t.TempDir(), t.TempDir()
 	addr := freeAddr(t)
 	errc := make(chan error, 1)

@@ -13,6 +13,7 @@
   <dict>
     <key>HOME</key>             <string>/Users/ted</string>
     <key>AGENT_HISTORY_LISTEN</key> <string>127.0.0.1:7878</string>
+    <key>AGENT_HISTORY_SERVICE</key> <string>1</string>
   </dict>
   <key>RunAtLoad</key>          <true/>
   <key>KeepAlive</key>          <true/>

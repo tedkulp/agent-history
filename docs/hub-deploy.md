@@ -159,11 +159,11 @@ It prints `installed and started <definition path>, listening on 127.0.0.1:7878`
 | Flag | Default | Meaning |
 |---|---|---|
 | `--listen <addr>` | `127.0.0.1:7878` | Listen address. The default is loopback only; see [Listening on the network](#listening-on-the-network) before changing it. |
-| `--data <dir>` | `$XDG_DATA_HOME/agent-history/hub`, else `~/.local/share/agent-history/hub` | Directory holding `hub.db` |
-| `--backup-dir <dir>` | `backups` under the default data directory | Backup target |
+| `--data <dir>` | `$AGENT_HISTORY_DATA` if set in your shell, else `$XDG_DATA_HOME/agent-history/hub`, else `~/.local/share/agent-history/hub` | Directory holding `hub.db` |
+| `--backup-dir <dir>` | `$AGENT_HISTORY_BACKUP_DIR` if set in your shell, else `backups` under the default data directory | Backup target |
 | `--exec <path>` | The mise shim `$MISE_DATA_DIR/shims/agent-history-hub` if it exists, else the binary you ran | The path the service runs. Without `--exec`, `install` refuses to use a versioned mise install path, because the next `mise upgrade` would remove it. |
 
-`--data` and `--backup-dir` are made absolute. The settings are written into the service definition; there is no config file. To change one, run `service install` again with every flag you want: it rewrites the definition and restarts the service, and a flag you leave out goes back to its default. The other settings in [Configuration](#configuration) keep their defaults under the service. The daily backup runs at `03:00` in the Machine's own time zone.
+`--data` and `--backup-dir`, or the variables they default to, are made absolute. The settings are written into the service definition; there is no config file. To change one, run `service install` again with every flag you want: it rewrites the definition and restarts the service, and a flag you leave out goes back to its default. The other settings in [Configuration](#configuration) keep their defaults under the service. The daily backup runs at `03:00` in the Machine's own time zone.
 
 `install` picks the mise shim when it exists, so after moving from mise to a manual install, remove the shim (`mise uninstall github:tedkulp/agent-history`) or pass `--exec`, then run `service install` again.
 
@@ -201,7 +201,7 @@ The Hub writes the same files as in [Backups](#backups), to the backup directory
 agent-history-hub backup
 ```
 
-`backup` and `reparse` find the service's database by the same defaults. If you installed with `--data` or `--backup-dir`, pass the same flags to them.
+`backup` and `reparse` find the service's database by the same defaults. If you installed with `--data` or `--backup-dir`, pass the same flags to them, or export `AGENT_HISTORY_DATA` and `AGENT_HISTORY_BACKUP_DIR`. When there is no `hub.db` where they look, they stop with "no Hub database at <path>" instead of creating an empty one.
 
 A laptop that is asleep at `03:00` still gets its daily backup: the Hub writes today's within an hour of waking or starting. Your Machine's own backup tool can copy the backup directory at any time.
 
@@ -211,7 +211,7 @@ Upgrade both binaries the way you installed them: download the new archive and `
 
 You don't restart anything. Every 5 minutes the Hub runs `<path> version` on the path its service runs. When the version differs from its own, it logs `new version X found, restarting`, shuts down as on `service stop`, and launchd or systemd starts the new binary. An upgrade that changes the schema writes `pre-migrate-<n>.db` before it migrates. The Collector restarts onto its new binary within one rescan. To restart the Hub at once, run `agent-history-hub service restart`.
 
-The check runs only when a service definition is installed for your user. A `serve` you start by hand next to an installed service checks too, and exits once the service's binary prints a version other than its own: an older binary or a development build exits at the first check, 5 minutes in. Stop the service first to run another Hub by hand.
+The check runs only in a Hub the service started: the service definition sets `AGENT_HISTORY_SERVICE=1`, and `serve` checks only when it sees it. A `serve` you start by hand, even next to an installed service, never checks and keeps running. Give it its own `--listen` and `--data` so it doesn't clash with the service.
 
 ### Rolling back without Docker
 

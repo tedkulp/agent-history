@@ -41,6 +41,11 @@ func serviceDefinition(getenv func(string) string, home, exe string, f installFl
 	env := service.Hub.DefinitionEnv(getenv)
 	env["AGENT_HISTORY_LISTEN"] = listen
 	for k, dir := range map[string]string{"AGENT_HISTORY_DATA": f.data, "AGENT_HISTORY_BACKUP_DIR": f.backupDir} {
+		// Without the flag, the shell's variable, so the service uses the
+		// same database as `backup` and `reparse` run from this shell.
+		if dir == "" {
+			dir = getenv(k)
+		}
 		if dir == "" {
 			continue
 		}
@@ -136,8 +141,8 @@ func serviceInstall(ctx context.Context, m *service.Manager, home string, args [
 	var f installFlags
 	fs.StringVar(&f.exe, "exec", "", "path the service runs (default: the mise shim if installed, else this binary)")
 	fs.StringVar(&f.listen, "listen", serviceListen, "listen address written into the service")
-	fs.StringVar(&f.data, "data", "", "directory holding hub.db (default: the Hub's default)")
-	fs.StringVar(&f.backupDir, "backup-dir", "", "backup target directory (default: the Hub's default)")
+	fs.StringVar(&f.data, "data", "", "directory holding hub.db (default: $AGENT_HISTORY_DATA, else the Hub's default)")
+	fs.StringVar(&f.backupDir, "backup-dir", "", "backup target directory (default: $AGENT_HISTORY_BACKUP_DIR, else the Hub's default)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

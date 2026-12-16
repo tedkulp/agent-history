@@ -6,6 +6,7 @@ X-AgentHistoryHubTemplate=1
 ExecStart=/Users/ted/.local/share/mise/shims/agent-history-hub serve
 Environment=HOME=/Users/ted
 Environment=AGENT_HISTORY_LISTEN=127.0.0.1:7878
+Environment=AGENT_HISTORY_SERVICE=1
 Restart=always
 RestartSec=5
 

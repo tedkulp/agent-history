@@ -20,6 +20,10 @@ One version covers the Collector and the Hub together (see
 
 - Outside the Docker image, the Hub's default data and backup directories are now under `~/.local/share/agent-history/hub` (or `$XDG_DATA_HOME/agent-history/hub`), for `serve`, `backup` and `reparse` alike. The image still uses `/data` and `/backups`.
 
+### Fixed
+
+- `agent-history-hub backup` and `reparse` stop with an error when there is no `hub.db` in the data directory, instead of creating an empty one.
+
 ## [0.13.4] - 2026-11-27
 
 ### Fixed

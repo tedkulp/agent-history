@@ -53,6 +53,21 @@ func TestServiceDefinitionCarriesFlagsAndEnv(t *testing.T) {
 	}
 }
 
+func TestServiceDefinitionCarriesTheShellsDataAndBackupDirs(t *testing.T) {
+	env := map[string]string{"AGENT_HISTORY_DATA": "hub-data", "AGENT_HISTORY_BACKUP_DIR": "/srv/backups"}
+	wd, _ := os.Getwd()
+	d, err := serviceDefinition(func(k string) string { return env[k] }, "/home/ted", "/x/agent-history-hub", installFlags{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := d.Env["AGENT_HISTORY_DATA"], filepath.Join(wd, "hub-data"); got != want {
+		t.Fatalf("AGENT_HISTORY_DATA %q, want %q (made absolute)", got, want)
+	}
+	if got := d.Env["AGENT_HISTORY_BACKUP_DIR"]; got != "/srv/backups" {
+		t.Fatalf("AGENT_HISTORY_BACKUP_DIR %q, want /srv/backups", got)
+	}
+}
+
 func TestServiceDefinitionRejectsBadListen(t *testing.T) {
 	_, err := serviceDefinition(func(string) string { return "" }, "/h", "/x", installFlags{listen: "7878"})
 	if err == nil || !strings.Contains(err.Error(), "--listen") {

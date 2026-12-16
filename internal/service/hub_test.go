@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -132,5 +133,18 @@ func TestLogPath(t *testing.T) {
 	env["XDG_STATE_HOME"] = "/s"
 	if got := Collector.LogPath(getenv, "/Users/ted"); got != "/s/agent-history/collector.log" {
 		t.Fatalf("collector log under XDG_STATE_HOME %q", got)
+	}
+}
+
+func TestHubDefinitionsMarkTheProcessAsStartedByTheService(t *testing.T) {
+	marker := ServiceEnv + "=1"
+	if got := string(Hub.Unit(hubDef)); !strings.Contains(got, "Environment="+marker+"\n") {
+		t.Fatalf("unit lacks %s:\n%s", marker, got)
+	}
+	if got := string(Hub.Plist(hubDef)); !strings.Contains(got, "<key>"+ServiceEnv+"</key>") {
+		t.Fatalf("plist lacks %s:\n%s", ServiceEnv, got)
+	}
+	if got := string(Collector.Unit(tedDef)); strings.Contains(got, ServiceEnv) {
+		t.Fatalf("Collector unit carries %s:\n%s", ServiceEnv, got)
 	}
 }

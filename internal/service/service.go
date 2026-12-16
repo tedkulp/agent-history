@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"os/user"
@@ -51,7 +52,14 @@ type Program struct {
 	// because they move the directories the program uses and a service
 	// manager doesn't see the shell's environment.
 	PassedEnv []string
+	// SetEnv are fixed variables written into every definition.
+	SetEnv map[string]string
 }
+
+// ServiceEnv is set to "1" in the Hub's definition, so `serve` knows the
+// service manager started it and will restart it after an upgrade (hub.md
+// §4.12).
+const ServiceEnv = "AGENT_HISTORY_SERVICE"
 
 // Collector is the Collector's service (collector.md §4.8).
 var Collector = Program{
@@ -78,6 +86,7 @@ var Hub = Program{
 	TemplateKey:     "X-AgentHistoryHubTemplate",
 	LogName:         "hub.log",
 	PassedEnv:       []string{"MISE_DATA_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"},
+	SetEnv:          map[string]string{ServiceEnv: "1"},
 }
 
 // Definition is what a service definition is rendered from.
@@ -177,16 +186,17 @@ func (p Program) DefinitionEnv(getenv func(string) string) map[string]string {
 	return env
 }
 
-// envList is HOME followed by d.Env in key order.
-func (d Definition) envList() [][2]string {
-	list := [][2]string{{"HOME", d.Home}}
-	keys := make([]string, 0, len(d.Env))
-	for k := range d.Env {
-		keys = append(keys, k)
+// envList is HOME followed by d.Env and p.SetEnv in key order; p.SetEnv
+// wins over d.Env.
+func (p Program) envList(d Definition) [][2]string {
+	env := maps.Clone(d.Env)
+	if env == nil {
+		env = map[string]string{}
 	}
-	slices.Sort(keys)
-	for _, k := range keys {
-		list = append(list, [2]string{k, d.Env[k]})
+	maps.Copy(env, p.SetEnv)
+	list := [][2]string{{"HOME", d.Home}}
+	for _, k := range slices.Sorted(maps.Keys(env)) {
+		list = append(list, [2]string{k, env[k]})
 	}
 	return list
 }
@@ -210,7 +220,7 @@ func (p Program) Plist(d Definition) []byte {
   <key>EnvironmentVariables</key>
   <dict>
 `)
-	for _, kv := range d.envList() {
+	for _, kv := range p.envList(d) {
 		fmt.Fprintf(&b, "    <key>%s</key>%s<string>%s</string>\n", kv[0], pad(kv[0], 17), xmlEscape(kv[1]))
 	}
 	fmt.Fprintf(&b, `  </dict>
@@ -250,7 +260,7 @@ Description=%s
 [Service]
 ExecStart=%s
 `, p.Description, p.TemplateKey, p.TemplateVersion, strings.Join(words, " "))
-	for _, kv := range d.envList() {
+	for _, kv := range p.envList(d) {
 		fmt.Fprintf(&b, "Environment=%s\n", systemdQuote(kv[0]+"="+kv[1]))
 	}
 	b.WriteString(`Restart=always

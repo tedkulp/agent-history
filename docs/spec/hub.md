@@ -72,7 +72,7 @@ Env vars only, each with a matching CLI flag. There is no config file.
 
 An invalid value (unparseable time, negative keep, bad semver) makes `serve` exit `1` with the reason.
 
-The defaults apply to `serve` and to the side commands (`backup`, `reparse`), so a shell on the same machine finds the service's database. The image's `Dockerfile` sets `AGENT_HISTORY_DATA=/data` and `AGENT_HISTORY_BACKUP_DIR=/backups`. `serve` creates the data and backup directories with mode `0700` when they are missing.
+The defaults apply to `serve` and to the side commands (`backup`, `reparse`), so a shell on the same machine finds the service's database. Only `serve` creates `hub.db`: when there is none in the data directory, the side commands exit `1` with "no Hub database at <path>" rather than create an empty one. The image's `Dockerfile` sets `AGENT_HISTORY_DATA=/data` and `AGENT_HISTORY_BACKUP_DIR=/backups`. `serve` creates the data and backup directories with mode `0700` when they are missing.
 
 Source: [Hub deployment shape](https://github.com/tedkulp/agent-history/issues/15)
 
@@ -207,7 +207,7 @@ Outside Docker, the Hub runs as a per-user service: a launchd agent on macOS, a 
 
 - **Paths.** `~/Library/LaunchAgents/com.tedkulp.agent-history-hub.plist` on macOS; `$XDG_CONFIG_HOME/systemd/user/agent-history-hub.service`, defaulting to `~/.config/systemd/user/agent-history-hub.service`, on Linux.
 - **Stable exec path**, by the Collector's rules (`collector.md` §4.8): `--exec <path>`, then the mise shim `$MISE_DATA_DIR/shims/agent-history-hub`, then the binary's own path. A versioned mise install path is refused with an error naming `--exec`.
-- **Settings.** `install` writes `AGENT_HISTORY_LISTEN` into the definition, `127.0.0.1:7878` unless `--listen` is given, so the Hub listens on loopback only. It writes `AGENT_HISTORY_DATA` and `AGENT_HISTORY_BACKUP_DIR` (made absolute) only when `--data` / `--backup-dir` are given; otherwise the Hub's defaults apply (§2.3). It also writes `HOME`, plus `MISE_DATA_DIR`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` when they are set where `install` runs. There is no config file: to change a setting, run `service install` again.
+- **Settings.** `install` writes `AGENT_HISTORY_LISTEN` into the definition, `127.0.0.1:7878` unless `--listen` is given, so the Hub listens on loopback only. It writes `AGENT_HISTORY_DATA` and `AGENT_HISTORY_BACKUP_DIR` (made absolute) from `--data` / `--backup-dir`, or, without the flag, from the same variable when it is set where `install` runs, so the service and `backup` / `reparse` run from that shell use one database; otherwise the Hub's defaults apply (§2.3). It writes `AGENT_HISTORY_SERVICE=1`, which tells `serve` the service started it (§4.12). It also writes `HOME`, plus `MISE_DATA_DIR`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` when they are set where `install` runs. There is no config file: to change a setting, run `service install` again.
 - **`install` is idempotent**: it rewrites the definition and restarts the service (`launchctl bootout` then `bootstrap`; `systemctl --user daemon-reload`, `enable`, `restart`).
 - **Linger.** On Linux, `install` then runs `loginctl enable-linger $USER`, so the Hub keeps running after logout. If that fails, it prints the command for the user to run.
 - `uninstall` stops the service and removes the definition. The database and backups stay. `start`, `stop`, `restart` and `status` work as the Collector's do.
@@ -760,8 +760,7 @@ Run as a per-user service (§2.7), the Hub restarts itself after its binary is u
 3. If the output differs from its own version, it logs `info` "new version X found, restarting" and shuts down exactly as on `SIGTERM` (§4.1): in-flight requests drain, the worker finishes its current write, the WAL is checkpointed, and it **exits `0`**.
 4. launchd `KeepAlive` or systemd `Restart=always` starts it again, now running the new binary, which migrates as usual, writing `pre-migrate-<n>.db` first (§4.1).
 
-- With no service definition installed (the Docker image, or `serve` run by hand), nothing would start the Hub again, so there is no check.
-- The check goes by whether a definition is installed for the user, not by how this process was started. A `serve` run by hand next to an installed service checks too, and exits `0` once the service's binary prints a different version; a development build, whose version never matches, exits at the first check, 5 minutes in. Stop the service, or uninstall it, to run another Hub by hand.
+- The check runs only when the service started this process and a definition is installed for the user. The definition sets `AGENT_HISTORY_SERVICE=1` (§2.7); `serve` checks only when it sees that value. Without it (the Docker image, or `serve` run by hand, even next to an installed service), nothing would start the Hub again, so there is no check, and `serve` logs `info` "not started by the service, not checking for new versions".
 - The definition is read once, at start. Installing or changing it takes effect when the Hub next starts.
 - If running `<path> version` fails (a missing file, a timeout, no output), the Hub logs a `warn` and carries on. It checks again 5 minutes later.
 - The Hub never downloads or installs anything itself.

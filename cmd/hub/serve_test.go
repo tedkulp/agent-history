@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"flag"
 	"fmt"
 	"net"
@@ -135,6 +136,24 @@ func setUserVersion(t *testing.T, path string, v int) {
 	defer db.Close()
 	if _, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, v)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSideCommandsRefuseADataDirWithoutHubDB(t *testing.T) {
+	for name, run := range map[string]func(data, backups string) error{
+		"backup":  func(d, b string) error { return backupNow([]string{"--data", d, "--backup-dir", b}) },
+		"reparse": func(d, b string) error { return reparse([]string{"--data", d, "--backup-dir", b, "--all"}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			data := filepath.Join(t.TempDir(), "missing")
+			err := run(data, t.TempDir())
+			if err == nil || !strings.Contains(err.Error(), filepath.Join(data, "hub.db")) {
+				t.Fatalf("err %v, want one naming the missing hub.db", err)
+			}
+			if _, err := os.Stat(data); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("%s created %s: %v", name, data, err)
+			}
+		})
 	}
 }
 
