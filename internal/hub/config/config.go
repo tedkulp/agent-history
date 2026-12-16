@@ -22,7 +22,7 @@ type Config struct {
 	Listen     string
 	Data       string
 	BackupDir  string
-	BackupAt   *TimeOfDay // nil disables scheduled backups
+	BackupAt   *TimeOfDay // nil disables scheduled and catch-up backups
 	BackupKeep int
 	LogLevel   slog.Level
 	// MinCollectorVersion is the effective floor: the env value when it

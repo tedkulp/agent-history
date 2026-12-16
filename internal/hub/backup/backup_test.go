@@ -84,10 +84,12 @@ func TestPruneKeepsNewestScheduledOnly(t *testing.T) {
 	}
 }
 
-// fakeStore writes an empty file per backup, or fails while err is set.
+// fakeStore writes an empty file per backup, dated by now when set, or
+// fails while err is set.
 type fakeStore struct {
 	mu    sync.Mutex
 	err   error
+	now   func() time.Time
 	calls []string
 }
 
@@ -98,7 +100,26 @@ func (f *fakeStore) Backup(_ context.Context, dst string) error {
 	if f.err != nil {
 		return f.err
 	}
-	return os.WriteFile(dst, nil, 0o644)
+	if err := os.WriteFile(dst, nil, 0o644); err != nil {
+		return err
+	}
+	if f.now != nil {
+		at := f.now()
+		return os.Chtimes(dst, at, at)
+	}
+	return nil
+}
+
+func (f *fakeStore) setErr(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.err = err
+}
+
+func (f *fakeStore) backups() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.calls)
 }
 
 func TestRunOnceBacksUpThenPrunes(t *testing.T) {
@@ -127,67 +148,184 @@ func TestRunOnceWithKeepZeroKeepsTheNewBackup(t *testing.T) {
 	}
 }
 
-func TestRunRetriesAfterFailureAtNextScheduledTime(t *testing.T) {
-	dir := t.TempDir()
-	st := &fakeStore{err: errors.New("disk on fire")}
-	// Each sleep jumps the clock to the time it waited for.
-	var mu sync.Mutex
-	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.Local)
-	var waited []time.Duration
-	s := &Scheduler{Store: st, Dir: dir, At: config.TimeOfDay{Hour: 3}, Keep: 7, Log: slog.New(slog.DiscardHandler),
-		Now: func() time.Time {
-			mu.Lock()
-			defer mu.Unlock()
-			return now
-		},
-		Sleep: func(d time.Duration) <-chan time.Time {
-			mu.Lock()
-			defer mu.Unlock()
-			waited = append(waited, d)
-			if len(waited) > 2 {
-				return nil // two days are enough: block until cancelled
-			}
-			if len(waited) == 2 {
-				st.mu.Lock()
-				st.err = nil // the disk recovers before the second day
-				st.mu.Unlock()
-			}
-			now = now.Add(d)
-			c := make(chan time.Time, 1)
-			c <- now
-			return c
-		},
+// fakeClock is an injected clock: each sleep jumps it to the time waited
+// for, until it would pass until, when the sleep blocks forever and idle
+// closes.
+type fakeClock struct {
+	mu     sync.Mutex
+	now    time.Time
+	until  time.Time
+	idle   chan struct{}
+	waited []time.Duration
+	// onWake, when set, runs with the time just reached, before Run sees it.
+	onWake func(now time.Time)
+}
+
+func newClock(now, until time.Time) *fakeClock {
+	return &fakeClock{now: now, until: until, idle: make(chan struct{})}
+}
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeClock) Sleep(d time.Duration) <-chan time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.waited = append(c.waited, d)
+	if c.now.Add(d).After(c.until) {
+		close(c.idle)
+		return nil
 	}
+	c.now = c.now.Add(d)
+	if c.onWake != nil {
+		c.onWake(c.now)
+	}
+	ch := make(chan time.Time, 1)
+	ch <- c.now
+	return ch
+}
+
+// run runs s on c until c reaches its until time.
+func run(t *testing.T, s *Scheduler, c *fakeClock) {
+	t.Helper()
+	s.Now, s.Sleep = c.Now, c.Sleep
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { s.Run(ctx); close(done) }()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		st.mu.Lock()
-		n := len(st.calls)
-		st.mu.Unlock()
-		if n >= 2 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("fewer than 2 backups")
-		}
-		time.Sleep(5 * time.Millisecond)
+	select {
+	case <-c.idle:
+	case <-done:
+		cancel()
+		return
+	case <-time.After(5 * time.Second):
+		t.Fatal("scheduler never went idle")
 	}
 	cancel()
 	<-done
+}
 
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	if want := []string{"hub-20260902.db", "hub-20260903.db"}; !slices.Equal(st.calls[:2], want) {
-		t.Errorf("backups %v, want %v: the failed one retried a day later", st.calls, want)
+// dated writes a scheduled backup with modification time at.
+func dated(t *testing.T, dir, name string, at time.Time) {
+	t.Helper()
+	touch(t, dir, name)
+	if err := os.Chtimes(filepath.Join(dir, name), at, at); err != nil {
+		t.Fatal(err)
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	if waited[0] != 15*time.Hour || waited[1] != 24*time.Hour {
-		t.Errorf("waited %v, want 15h then 24h", waited[:2])
+}
+
+func day(d, h, m int) time.Time { return time.Date(2026, 9, d, h, m, 0, 0, time.Local) }
+
+func scheduler(dir string, st *fakeStore) *Scheduler {
+	return &Scheduler{Store: st, Dir: dir, At: &config.TimeOfDay{Hour: 3}, Keep: 7, Log: slog.New(slog.DiscardHandler)}
+}
+
+func TestRunKeepsTheDailySchedule(t *testing.T) {
+	dir := t.TempDir()
+	dated(t, dir, "hub-20260901.db", day(1, 3, 0))
+	c := newClock(day(1, 12, 0), day(3, 12, 0))
+	st := &fakeStore{now: c.Now}
+	run(t, scheduler(dir, st), c)
+	if got, want := st.backups(), []string{"hub-20260902.db", "hub-20260903.db"}; !slices.Equal(got, want) {
+		t.Errorf("backups %v, want %v", got, want)
+	}
+}
+
+func TestRunCatchesUpAMissedBackupAtStart(t *testing.T) {
+	dir := t.TempDir()
+	dated(t, dir, "hub-20260901.db", day(1, 3, 0))
+	touch(t, dir, "hub-20260903-080000.db", "pre-migrate-4.db") // not scheduled: ignored
+	c := newClock(day(3, 9, 0), day(3, 9, 30))
+	st := &fakeStore{now: c.Now}
+	run(t, scheduler(dir, st), c)
+	if got, want := st.backups(), []string{"hub-20260903.db"}; !slices.Equal(got, want) {
+		t.Errorf("backups %v, want %v", got, want)
+	}
+}
+
+func TestRunCatchesUpWhenThereIsNoBackup(t *testing.T) {
+	dir := t.TempDir()
+	c := newClock(day(3, 9, 0), day(3, 9, 30))
+	st := &fakeStore{now: c.Now}
+	run(t, scheduler(dir, st), c)
+	if got, want := st.backups(), []string{"hub-20260903.db"}; !slices.Equal(got, want) {
+		t.Errorf("backups %v, want %v", got, want)
+	}
+}
+
+func TestRunCatchesUpAtTheHourlyCheck(t *testing.T) {
+	dir := t.TempDir()
+	// An earlier catch-up wrote today's file at 01:00, so both 03:00 runs
+	// skip and only the hourly check backs up the next day.
+	dated(t, dir, "hub-20260902.db", day(2, 1, 0))
+	c := newClock(day(2, 1, 30), day(3, 3, 30))
+	st := &fakeStore{now: c.Now}
+	run(t, scheduler(dir, st), c)
+	if got, want := st.backups(), []string{"hub-20260903.db"}; !slices.Equal(got, want) {
+		t.Fatalf("backups %v, want %v", got, want)
+	}
+	fi, err := os.Stat(filepath.Join(dir, "hub-20260903.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := day(3, 1, 30); !fi.ModTime().Equal(want) {
+		t.Errorf("written at %v, want %v: the first hourly check more than 24 h on", fi.ModTime(), want)
+	}
+}
+
+func TestRunRetriesAFailedCatchUpAtTheNextHourlyCheck(t *testing.T) {
+	dir := t.TempDir()
+	dated(t, dir, "hub-20260901.db", day(1, 3, 0))
+	c := newClock(day(3, 9, 0), day(3, 11, 30))
+	st := &fakeStore{now: c.Now, err: errors.New("disk on fire")}
+	c.onWake = func(time.Time) { st.setErr(nil) } // the disk recovers within the hour
+	run(t, scheduler(dir, st), c)
+	if got, want := st.backups(), []string{"hub-20260903.db", "hub-20260903.db"}; !slices.Equal(got, want) {
+		t.Errorf("backups %v, want %v: the failed one retried an hour later", got, want)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "hub-20260903.db")); err != nil {
 		t.Error("no backup written after the failure")
+	}
+}
+
+func TestRunNeverBacksUpTwiceOnTheSameDay(t *testing.T) {
+	dir := t.TempDir()
+	dated(t, dir, "hub-20260901.db", day(1, 0, 30))
+	// A catch-up at 01:00 writes today's file, so 03:00 skips.
+	c := newClock(day(2, 1, 0), day(2, 23, 59))
+	st := &fakeStore{now: c.Now}
+	run(t, scheduler(dir, st), c)
+	if got, want := st.backups(), []string{"hub-20260902.db"}; !slices.Equal(got, want) {
+		t.Errorf("backups %v, want %v", got, want)
+	}
+}
+
+func TestRunCatchUpNeverRewritesTodaysFile(t *testing.T) {
+	dir := t.TempDir()
+	// Today's file is more than 24 h old by its time, as after the wall
+	// clock steps back: it still counts as today's backup.
+	dated(t, dir, "hub-20260903.db", day(2, 8, 0))
+	c := newClock(day(3, 9, 0), day(3, 11, 30))
+	st := &fakeStore{now: c.Now}
+	run(t, scheduler(dir, st), c)
+	if got := st.backups(); len(got) != 0 {
+		t.Errorf("backups %v, want none", got)
+	}
+}
+
+func TestRunWithNoBackupTimeIsDisabled(t *testing.T) {
+	dir := t.TempDir()
+	c := newClock(day(3, 9, 0), day(5, 9, 0))
+	st := &fakeStore{now: c.Now}
+	s := scheduler(dir, st)
+	s.At = nil
+	run(t, s, c)
+	if got := st.backups(); len(got) != 0 {
+		t.Errorf("backups %v, want none", got)
+	}
+	if len(c.waited) != 0 {
+		t.Errorf("waited %v: a disabled scheduler should return at once", c.waited)
 	}
 }
