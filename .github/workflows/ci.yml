@@ -35,6 +35,19 @@ jobs:
         with:
           version: "~> v2"
           args: release --snapshot --clean
+      # ADR 0002: each of the four archives holds both executables, side by
+      # side, so mise's github: backend shims both.
+      - name: Check archives hold both binaries
+        run: |
+          set -euo pipefail
+          archives=(dist/agent-history_*.tar.gz)
+          [ "${#archives[@]}" -eq 4 ] || { echo "want 4 archives, got ${#archives[@]}"; exit 1; }
+          for a in "${archives[@]}"; do
+            for bin in agent-history agent-history-hub; do
+              tar -tvzf "$a" | awk -v b="$bin" '$NF == b && $1 ~ /^-..x/ { ok = 1 } END { exit !ok }' \
+                || { echo "$a: no executable $bin at the archive root"; exit 1; }
+            done
+          done
 
   # Every push to main publishes the Hub image as :dev. The binary keeps
   # protocol.DevVersion (no version ldflags), so a dev Hub skips the

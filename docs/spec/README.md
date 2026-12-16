@@ -90,7 +90,7 @@ M1 builds every seam once, on the Source used most:
 1. The `protocol` package: wire types, header names, Source ids, `MinCollectorVersion` (`protocol.md`).
 2. The Collector with only the `claude-code` adapter: `init`, the service, reconcile, watch + rescan, `status`, `sync`, `exclude` (`collector.md`, `adapters/claude-code.md` §2).
 3. The Hub with only the `claude-code` parser: ingest, storage, parse queue, Re-parse flow, Project assignment, Parse warnings, search, the Web UI, backups, migrations (`hub.md`, `adapters/claude-code.md` §3).
-4. The release pipeline: a real `vX.Y.Z` tag publishes the Collector archives and the Hub image (§5).
+4. The release pipeline: a real `vX.Y.Z` tag publishes the release archives and the Hub image (§5).
 
 M1 is done when every M1 checklist passes (§7).
 
@@ -121,7 +121,7 @@ These span both components. The Collector-side and Hub-side details are in `coll
 
 | Artifact | Where | Detail |
 |---|---|---|
-| Collector archives `agent-history_<os>_<arch>.tar.gz` for `darwin` / `linux` × `amd64` / `arm64`, static (`CGO_ENABLED=0`) | GitHub Release | Plus `checksums.txt`. **Collector archives only**: no Hub binaries, so mise's `github:` backend finds exactly one asset per platform. |
+| Release archives `agent-history_<os>_<arch>.tar.gz` for `darwin` / `linux` × `amd64` / `arm64`, static (`CGO_ENABLED=0`) | GitHub Release | Plus `checksums.txt`. Each archive holds both `agent-history` and `agent-history-hub` ([ADR 0002](../adr/0002-hub-ships-in-collector-archive.md)). **One archive per platform**, so mise's `github:` backend finds exactly one asset per platform. |
 | Hub image `ghcr.io/tedkulp/agent-history-hub`, `linux/amd64` + `linux/arm64` | GHCR | Tags `vX.Y.Z`, `vX.Y`, `latest`. No `vX`, no `edge` or `main` builds. |
 | Build provenance | GitHub artifact attestations | For the archives and the image. No cosign, no SBOM in v1. |
 
@@ -176,7 +176,7 @@ M1 passes when every item in these four checklists is ticked:
 
 As one end-to-end run, M1 looks like this:
 
-- [ ] Push a `vX.Y.Z` tag. The GitHub Release has four Collector archives, and GHCR has the Hub image for amd64 and arm64.
+- [ ] Push a `vX.Y.Z` tag. The GitHub Release has four archives, each holding the Collector and Hub binaries, and GHCR has the Hub image for amd64 and arm64.
 - [ ] `docker compose up` on the Hub host. The container reports healthy.
 - [ ] On a Mac and a Linux Machine with existing Claude Code history: download the release archive into `~/.local/bin` (or `mise use -g github:tedkulp/agent-history`), then `agent-history init --hub <url>`.
 - [ ] Within minutes, the Hub's feed shows both Machines' Sessions, grouped by day, with Machine and Project chips.

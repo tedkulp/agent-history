@@ -9,6 +9,10 @@ One version covers the Collector and the Hub together (see
 
 ## [Unreleased]
 
+### Added
+
+- The Hub binary `agent-history-hub` now ships in the release archives for macOS and Linux, next to `agent-history`.
+
 ## [0.13.4] - 2026-11-27
 
 ### Fixed

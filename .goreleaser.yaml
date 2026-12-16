@@ -24,15 +24,15 @@ builds:
     main: ./cmd/hub
     binary: agent-history-hub
     env: [CGO_ENABLED=0]
-    goos: [linux]
+    goos: [darwin, linux]
     goarch: [amd64, arm64]
     flags: [-trimpath]
     ldflags: *ldflags
 
-# Collector archives only: mise's github: backend must find exactly one asset
-# per platform, so the Hub binary ships in the image and nowhere else.
+# One archive per platform holds both binaries: see
+# docs/adr/0002-hub-ships-in-collector-archive.md.
 archives:
-  - ids: [collector]
+  - ids: [collector, hub]
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
 
