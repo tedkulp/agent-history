@@ -12,6 +12,11 @@ One version covers the Collector and the Hub together (see
 ### Added
 
 - The Hub binary `agent-history-hub` now ships in the release archives for macOS and Linux, next to `agent-history`.
+- The Hub catches up a missed daily backup within an hour of waking or starting.
+
+### Changed
+
+- Outside the Docker image, the Hub's default data and backup directories are now under `~/.local/share/agent-history/hub` (or `$XDG_DATA_HOME/agent-history/hub`), for `serve`, `backup` and `reparse` alike. The image still uses `/data` and `/backups`.
 
 ## [0.13.4] - 2026-11-27
 

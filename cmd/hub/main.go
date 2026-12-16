@@ -112,8 +112,8 @@ type side struct{ data, backupDir *string }
 
 func sideFlags(fs *flag.FlagSet) side {
 	return side{
-		data:      fs.String("data", envOr("AGENT_HISTORY_DATA", "/data"), "directory holding hub.db"),
-		backupDir: fs.String("backup-dir", envOr("AGENT_HISTORY_BACKUP_DIR", "/backups"), "backup target directory"),
+		data:      fs.String("data", envOr("AGENT_HISTORY_DATA", config.DefaultDataDir(os.Getenv)), "directory holding hub.db"),
+		backupDir: fs.String("backup-dir", envOr("AGENT_HISTORY_BACKUP_DIR", config.DefaultBackupDir(os.Getenv)), "backup target directory"),
 	}
 }
 
@@ -121,6 +121,9 @@ func sideFlags(fs *flag.FlagSet) side {
 // logs only warnings and prints just its result.
 func (f side) open(ctx context.Context) (*store.Store, error) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	if *f.data == "" || *f.backupDir == "" {
+		return nil, errors.New("--data and --backup-dir must not be empty (with neither XDG_DATA_HOME nor HOME set there is no default)")
+	}
 	return store.OpenWith(ctx, *f.data, parsers, store.Options{BackupDir: *f.backupDir})
 }
 
@@ -222,6 +225,13 @@ func serve(args []string) error {
 	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	slog.SetDefault(log)
 
+	// The default directories are per-user, so keep them private.
+	for _, dir := range []string{cfg.Data, cfg.BackupDir} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -248,10 +258,9 @@ func serve(args []string) error {
 	// Live parses tell open Transcript pages to catch up (hub.md §4.5).
 	changes := live.New()
 	bg.Go(func() { worker.New(st, parsers, log).WithLive(changes).Run(bgCtx) })
-	if cfg.BackupAt != nil {
-		sched := &backup.Scheduler{Store: st, Dir: cfg.BackupDir, At: *cfg.BackupAt, Keep: cfg.BackupKeep, Log: log}
-		bg.Go(func() { sched.Run(bgCtx) })
-	}
+	// A nil BackupAt turns off the schedule and the catch-up (hub.md §4.8).
+	sched := &backup.Scheduler{Store: st, Dir: cfg.BackupDir, At: cfg.BackupAt, Keep: cfg.BackupKeep, Log: log}
+	bg.Go(func() { sched.Run(bgCtx) })
 
 	mux := http.NewServeMux()
 	mux.Handle(protocol.APIPrefix+"/", api.New(st, log, api.Floor{HubVersion: buildinfo.Version, Min: cfg.MinCollectorVersion}))

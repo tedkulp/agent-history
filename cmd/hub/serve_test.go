@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"flag"
 	"fmt"
 	"net"
 	"net/http"
@@ -159,5 +160,47 @@ func TestBackupCommandWritesTimestampedFile(t *testing.T) {
 	var ok string
 	if err := db.QueryRow(`PRAGMA integrity_check`).Scan(&ok); err != nil || ok != "ok" {
 		t.Fatalf("integrity_check = %q, %v", ok, err)
+	}
+}
+
+func TestServeCreatesPrivateDataAndBackupDirs(t *testing.T) {
+	root := t.TempDir()
+	data, backups := filepath.Join(root, "a", "hub"), filepath.Join(root, "b", "backups")
+	addr := freeAddr(t)
+	errc := make(chan error, 1)
+	go func() {
+		errc <- serve([]string{"--listen", addr, "--data", data, "--backup-dir", backups, "--backup-at", ""})
+	}()
+	waitHealthy(t, addr, errc)
+	syscall.Kill(syscall.Getpid(), syscall.SIGTERM)
+	if err := <-errc; err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{data, backups} {
+		fi, err := os.Stat(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode := fi.Mode().Perm(); mode != 0o700 {
+			t.Errorf("%s mode = %o, want 700", dir, mode)
+		}
+	}
+}
+
+func TestSideCommandsDefaultToXDGData(t *testing.T) {
+	t.Setenv("AGENT_HISTORY_DATA", "")
+	os.Unsetenv("AGENT_HISTORY_DATA")
+	t.Setenv("AGENT_HISTORY_BACKUP_DIR", "")
+	os.Unsetenv("AGENT_HISTORY_BACKUP_DIR")
+	t.Setenv("XDG_DATA_HOME", "/xdg")
+	side := sideFlags(flag.NewFlagSet("backup", flag.ContinueOnError))
+	if *side.data != "/xdg/agent-history/hub" || *side.backupDir != "/xdg/agent-history/hub/backups" {
+		t.Errorf("data = %q, backup dir = %q; want them under /xdg/agent-history/hub", *side.data, *side.backupDir)
+	}
+	t.Setenv("AGENT_HISTORY_DATA", "/data")
+	t.Setenv("AGENT_HISTORY_BACKUP_DIR", "/backups")
+	side = sideFlags(flag.NewFlagSet("backup", flag.ContinueOnError))
+	if *side.data != "/data" || *side.backupDir != "/backups" {
+		t.Errorf("data = %q, backup dir = %q; want the env values", *side.data, *side.backupDir)
 	}
 }
