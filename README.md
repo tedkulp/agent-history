@@ -29,9 +29,12 @@ Supported today: **Claude Code**, **Codex**, **oh-my-pi**, **opencode** and **He
   lets Claude Code or Codex search your past sessions mid-task.
 - **Keep projects private.** Sessions from directories you
   [exclude](#keep-a-project-off-the-hub) never leave the Machine.
-- **Small to run.** One Docker image with SQLite inside, daily backups,
-  and a backup before every schema change. The Collector is one binary
-  that runs as a launchd or systemd user service.
+- **Small to run.** One Docker image, or one binary run as a user service,
+  with SQLite inside, daily backups, and a backup before every schema
+  change. The Collector is one binary that runs as a launchd or systemd
+  user service.
+- **Or keep it all on one Machine.** Run the Hub next to the Collector on a
+  work laptop, listening on loopback only, and no history leaves it.
 
 ![The feed: every session from every machine, newest first](docs/images/feed.png)
 *The feed: every session from every machine, newest first.*
@@ -54,6 +57,15 @@ The Hub is a Docker image, `ghcr.io/tedkulp/agent-history-hub`, for
 `linux/amd64` and `linux/arm64`. Run it with Docker Compose or plain
 Docker. Both keep the database in `./data` and daily backups in
 `./backups`.
+
+Or run it without Docker, on macOS or Linux: `agent-history-hub` ships in
+the same release archive as the Collector (and `mise use -g
+github:tedkulp/agent-history` installs it too), and
+`agent-history-hub service install` runs it as a launchd or systemd user
+service on `127.0.0.1:7878`. See
+[Running the Hub as a service](docs/hub-deploy.md#running-the-hub-as-a-service-no-docker),
+and [Everything on one Machine](docs/hub-deploy.md#everything-on-one-machine)
+for a laptop whose history must not leave it.
 
 ### Before you run it
 
