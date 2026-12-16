@@ -5,7 +5,7 @@ Gathers coding-agent conversation history from many machines into one place to b
 ## Language
 
 **Hub**:
-The single central server that stores all collected history and serves the web interface.
+A server that stores collected history and serves the web interface. Each Collector ships to exactly one Hub.
 _Avoid_: server, backend
 
 **Collector**:
@@ -80,6 +80,7 @@ _Avoid_: rebuild, reindex
 ## Relationships
 
 - A **Machine** runs exactly one **Collector**
+- A **Collector** ships to exactly one **Hub**; a **Hub** receives from one or more **Collectors**
 - A **Collector** reads from zero or more **Sources** installed on its **Machine**
 - A **Session** belongs to exactly one **Source** and one **Machine**
 - A **Session** has one **Transcript** and one or more **Raw records**
