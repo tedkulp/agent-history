@@ -44,11 +44,11 @@ const DefaultListen = ":8080"
 
 var levels = map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError}
 
-// DefaultData is the data directory when neither AGENT_HISTORY_DATA nor
+// DefaultDataDir is the data directory when neither AGENT_HISTORY_DATA nor
 // --data is set: $XDG_DATA_HOME/agent-history/hub, else
 // ~/.local/share/agent-history/hub, on Linux and macOS alike. It is "" when
 // neither XDG_DATA_HOME nor HOME is set. The image sets /data instead.
-func DefaultData(getenv func(string) string) string {
+func DefaultDataDir(getenv func(string) string) string {
 	base := getenv("XDG_DATA_HOME")
 	if base == "" {
 		home := getenv("HOME")
@@ -62,9 +62,9 @@ func DefaultData(getenv func(string) string) string {
 
 // DefaultBackupDir is the backup directory when neither
 // AGENT_HISTORY_BACKUP_DIR nor --backup-dir is set: backups under
-// DefaultData. The image sets /backups instead.
+// DefaultDataDir. The image sets /backups instead.
 func DefaultBackupDir(getenv func(string) string) string {
-	data := DefaultData(getenv)
+	data := DefaultDataDir(getenv)
 	if data == "" {
 		return ""
 	}
@@ -93,7 +93,7 @@ var settings = []setting{
 		c.Listen = v
 		return nil
 	}},
-	{"AGENT_HISTORY_DATA", "data", DefaultData, "directory holding hub.db", func(v string, c *Config) error {
+	{"AGENT_HISTORY_DATA", "data", DefaultDataDir, "directory holding hub.db", func(v string, c *Config) error {
 		c.Data = v
 		return notEmptyDir(v)
 	}},

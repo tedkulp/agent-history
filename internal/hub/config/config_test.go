@@ -68,7 +68,7 @@ func TestDataEnvWinsOverXDGAndHome(t *testing.T) {
 	}
 }
 
-func TestDefaultData(t *testing.T) {
+func TestDefaultDataDir(t *testing.T) {
 	cases := []struct {
 		env        map[string]string
 		data, back string
@@ -80,8 +80,8 @@ func TestDefaultData(t *testing.T) {
 	}
 	for _, tc := range cases {
 		getenv := func(k string) string { return tc.env[k] }
-		if got := DefaultData(getenv); got != tc.data {
-			t.Errorf("DefaultData(%v) = %q, want %q", tc.env, got, tc.data)
+		if got := DefaultDataDir(getenv); got != tc.data {
+			t.Errorf("DefaultDataDir(%v) = %q, want %q", tc.env, got, tc.data)
 		}
 		if got := DefaultBackupDir(getenv); got != tc.back {
 			t.Errorf("DefaultBackupDir(%v) = %q, want %q", tc.env, got, tc.back)
@@ -92,7 +92,7 @@ func TestDefaultData(t *testing.T) {
 func TestNoHomeAndNoXDGNamesTheSetting(t *testing.T) {
 	_, err := Parse(nil, func(string) (string, bool) { return "", false })
 	if err == nil || !strings.Contains(err.Error(), "AGENT_HISTORY_DATA") || !strings.Contains(err.Error(), "XDG_DATA_HOME") {
-		t.Errorf("error %v does not name AGENT_HISTORY_DATA", err)
+		t.Errorf("error %v does not name AGENT_HISTORY_DATA and XDG_DATA_HOME", err)
 	}
 }
 
