@@ -375,7 +375,7 @@ Source: [Source format drift](https://github.com/tedkulp/agent-history/issues/16
 
 ### 4.8 Service definitions
 
-The Collector writes its own service definition with a small built-in template. It does **not** use `kardianos/service`, which always takes the path from `os.Executable()`. Under mise that is a versioned install path (the shim is a symlink to the `mise` binary, which execs the real one), and an upgrade breaks it. So the Collector checks for the shim first (below).
+The Collector writes its own service definition with a small built-in template. The template and the commands that control the service live in `internal/service`, shared with the Hub's service (`hub.md` §2.7) and parameterized by program: label, unit name, binary name for the mise shim, template-version marker, description and arguments. It does **not** use `kardianos/service`, which always takes the path from `os.Executable()`. Under mise that is a versioned install path (the shim is a symlink to the `mise` binary, which execs the real one), and an upgrade breaks it. So the Collector checks for the shim first (below).
 
 **The service runs a stable path**, never a versioned mise install path. `init` and `service install` pick it in this order:
 

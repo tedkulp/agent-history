@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"os/user"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -29,7 +28,6 @@ import (
 	"github.com/tedkulp/agent-history/internal/collector/logfile"
 	"github.com/tedkulp/agent-history/internal/collector/reconcile"
 	"github.com/tedkulp/agent-history/internal/collector/runner"
-	"github.com/tedkulp/agent-history/internal/collector/service"
 	"github.com/tedkulp/agent-history/internal/collector/setup"
 	"github.com/tedkulp/agent-history/internal/collector/source"
 	"github.com/tedkulp/agent-history/internal/collector/source/claudecode"
@@ -39,6 +37,7 @@ import (
 	"github.com/tedkulp/agent-history/internal/collector/source/opencode"
 	"github.com/tedkulp/agent-history/internal/collector/state"
 	"github.com/tedkulp/agent-history/internal/collector/status"
+	"github.com/tedkulp/agent-history/internal/service"
 	"github.com/tedkulp/agent-history/protocol"
 )
 
@@ -125,7 +124,7 @@ func run() error {
 	}
 	rc.OnRescan = rotateLog
 	svcPath := newServiceManager(os.Getenv, home).Path()
-	if installed, outdated, err := service.Outdated(svcPath); err == nil && installed && outdated {
+	if installed, outdated, err := service.Collector.Outdated(svcPath); err == nil && installed && outdated {
 		log.Warn("service definition outdated, run `agent-history service install`")
 	}
 	rc.CheckVersion = execVersionCheck(svcPath, log)
@@ -304,7 +303,7 @@ func statusCmd(args []string) error {
 	if r := rep.Hub.Reachable; r != nil && *r && !rep.Hub.UpgradeRequired {
 		rep.Hub.Parsing = hubHealth(ctx, cfg)
 	}
-	if rep.ServiceInstalled, rep.ServiceOutdated, err = service.Outdated(newServiceManager(os.Getenv, home).Path()); err != nil {
+	if rep.ServiceInstalled, rep.ServiceOutdated, err = service.Collector.Outdated(newServiceManager(os.Getenv, home).Path()); err != nil {
 		// Still print the rest of the report.
 		fmt.Fprintf(os.Stderr, "agent-history: reading the service definition: %v\n", err)
 		rep.ServiceInstalled = true
@@ -591,44 +590,22 @@ func execFlag(fs *flag.FlagSet) *string {
 }
 
 // installService writes the service definition, running exe (see
-// service.DefaultExec when empty), and starts it.
+// service.Program.ResolveExec), and starts it.
 func installService(ctx context.Context, m *service.Manager, getenv func(string) string, home, exe string) error {
-	if exe == "" {
-		self, err := os.Executable()
-		if err != nil {
-			return fmt.Errorf("finding this binary: %w; pass --exec <path>", err)
-		}
-		if exe, err = service.DefaultExec(getenv, home, self); err != nil {
-			return err
-		}
-	} else {
-		abs, err := filepath.Abs(exe)
-		if err != nil {
-			return err
-		}
-		exe = abs
+	exe, err := service.Collector.ResolveExec(getenv, home, exe)
+	if err != nil {
+		return err
 	}
 	return m.Install(ctx, service.Definition{
 		Exec:    exe,
 		Home:    home,
 		LogPath: filepath.Join(state.DefaultDir(getenv, home), "collector.log"),
-		Env:     service.DefinitionEnv(getenv),
+		Env:     service.Collector.DefinitionEnv(getenv),
 	})
 }
 
 func newServiceManager(getenv func(string) string, home string) *service.Manager {
-	name := getenv("USER")
-	if u, err := user.Current(); err == nil {
-		name = u.Username
-	}
-	return &service.Manager{
-		OS:     runtime.GOOS,
-		Home:   home,
-		UID:    os.Getuid(),
-		User:   name,
-		Getenv: getenv,
-		Run:    service.Exec,
-	}
+	return service.NewManager(service.Collector, getenv, home)
 }
 
 func setName(args []string) error {

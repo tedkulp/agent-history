@@ -1,0 +1,13 @@
+[Unit]
+Description=Agent History Hub
+X-AgentHistoryHubTemplate=1
+
+[Service]
+ExecStart=/Users/ted/.local/share/mise/shims/agent-history-hub serve
+Environment=HOME=/Users/ted
+Environment=AGENT_HISTORY_LISTEN=127.0.0.1:7878
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

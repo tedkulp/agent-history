@@ -13,7 +13,7 @@ This spec covers:
 - the storage schema: Machines, Raw records, Sessions, Transcripts, Parse warnings, full-text search, the parse queue
 - the parse worker, Project assignment, the Re-parse flow and Parse warnings
 - the Web UI: home feed, search results, Transcript page
-- deployment: image, compose file, backups, migrations
+- deployment: image, compose file, per-user service, backups, migrations
 - the Hub side of the release: the GHCR image
 
 The wire protocol is in [`protocol.md`](protocol.md). The Collector is in [`collector.md`](collector.md). How each Source maps into the Normalized Transcript model, and how its Record keys map to Sessions, is in `adapters/*.md`. Release-wide rules are in [`README.md`](README.md).
@@ -46,9 +46,10 @@ Source: [Hub language and web UI stack](https://github.com/tedkulp/agent-history
 | `agent-history-hub healthcheck` | `GET http://127.0.0.1:<port>/healthz`, using the port from `AGENT_HISTORY_LISTEN`. Exits `0` on `200`, else `1`. Used by the image's `HEALTHCHECK`, so the image needs no curl. |
 | `agent-history-hub backup` | Writes one backup now (§4.8) and exits |
 | `agent-history-hub reparse --all \| --source <source> \| --session <id>` | Enqueues Sessions at re-parse priority (§4.5) and exits. `<source>` is a Source identifier (`protocol.md` §3.1); `<id>` is the Session id from the Transcript URL. |
+| `agent-history-hub service install [--exec <path>] [--listen <addr>] [--data <dir>] [--backup-dir <dir>] \| uninstall \| start \| stop \| restart \| status` | Runs the Hub as a per-user service outside Docker (§2.7) |
 | `agent-history-hub version` | Prints the version, e.g. `0.3.1` (`0.0.0-dev` without release ldflags), and nothing else |
 
-- The subcommands other than `serve` run in a second process next to the live Hub, via `docker exec <container> agent-history-hub …`. They open the same database file. WAL mode and `busy_timeout` make that safe.
+- The subcommands other than `serve` and `service` run in a second process next to the live Hub, via `docker exec <container> agent-history-hub …` or a shell on the same Machine. They open the same database file. WAL mode and `busy_timeout` make that safe.
 - Every config env var (§2.3) has a matching flag on `serve`, e.g. `--listen`, `--data`. A flag wins over the env var.
 - Exit codes: `0` on success, `1` on any error, with the message on stderr.
 
@@ -60,7 +61,7 @@ Env vars only, each with a matching CLI flag. There is no config file.
 
 | Env | Default | Meaning |
 |---|---|---|
-| `AGENT_HISTORY_LISTEN` | `:8080` | Listen address |
+| `AGENT_HISTORY_LISTEN` | `:8080`. `service install` writes `127.0.0.1:7878` (§2.7). | Listen address |
 | `AGENT_HISTORY_DATA` | `$XDG_DATA_HOME/agent-history/hub`, else `~/.local/share/agent-history/hub`, on Linux and macOS alike (the Collector's XDG layout). The image sets `/data`. | Directory holding `hub.db` (plus `hub.db-wal`, `hub.db-shm`) |
 | `AGENT_HISTORY_BACKUP_DIR` | `<default data dir>/backups`. The image sets `/backups`. | Backup target |
 | `AGENT_HISTORY_BACKUP_AT` | `03:00` | Daily backup time, container-local (`TZ` is respected). Empty disables scheduled and catch-up backups. |
@@ -192,6 +193,30 @@ Documented next to it:
 - Litestream gets a mention as an optional extra. It is not built in.
 
 Source: [Hub deployment shape](https://github.com/tedkulp/agent-history/issues/15), [Release pipeline](https://github.com/tedkulp/agent-history/issues/17)
+
+### 2.7 Per-user service
+
+Outside Docker, the Hub runs as a per-user service: a launchd agent on macOS, a systemd user unit on Linux. A work laptop can then run its own Hub next to its own Collector, and no history leaves the Machine. The Hub writes its definition with the same package as the Collector (`internal/service`, `collector.md` §4.8), with its own names, so the two services run side by side:
+
+| | Collector | Hub |
+|---|---|---|
+| launchd label | `com.tedkulp.agent-history` | `com.tedkulp.agent-history-hub` |
+| systemd unit | `agent-history.service` | `agent-history-hub.service` |
+| Arguments | `run` | `serve` |
+| Template-version marker | `<!-- agent-history service template N -->`, `X-AgentHistoryTemplate=N` | `<!-- agent-history-hub service template N -->`, `X-AgentHistoryHubTemplate=N` |
+
+- **Paths.** `~/Library/LaunchAgents/com.tedkulp.agent-history-hub.plist` on macOS; `$XDG_CONFIG_HOME/systemd/user/agent-history-hub.service`, defaulting to `~/.config/systemd/user/agent-history-hub.service`, on Linux.
+- **Stable exec path**, by the Collector's rules (`collector.md` §4.8): `--exec <path>`, then the mise shim `$MISE_DATA_DIR/shims/agent-history-hub`, then the binary's own path. A versioned mise install path is refused with an error naming `--exec`.
+- **Settings.** `install` writes `AGENT_HISTORY_LISTEN` into the definition, `127.0.0.1:7878` unless `--listen` is given, so the Hub listens on loopback only. It writes `AGENT_HISTORY_DATA` and `AGENT_HISTORY_BACKUP_DIR` (made absolute) only when `--data` / `--backup-dir` are given; otherwise the Hub's defaults apply (§2.3). It also writes `HOME`, plus `MISE_DATA_DIR`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` when they are set where `install` runs. There is no config file: to change a setting, run `service install` again.
+- **`install` is idempotent**: it rewrites the definition and restarts the service (`launchctl bootout` then `bootstrap`; `systemctl --user daemon-reload`, `enable`, `restart`).
+- **Linger.** On Linux, `install` then runs `loginctl enable-linger $USER`, so the Hub keeps running after logout. If that fails, it prints the command for the user to run.
+- `uninstall` stops the service and removes the definition. The database and backups stay. `start`, `stop`, `restart` and `status` work as the Collector's do.
+- **Logs.** macOS: stdout and stderr go to `$XDG_STATE_HOME/agent-history/hub.log`, defaulting to `~/.local/state/agent-history/hub.log`. Linux: journald (`journalctl --user -u agent-history-hub`).
+- **Stale definition.** The Hub's definitions carry their own template version (starting at `1`). When the installed one is older than the binary's, `serve` logs a `warn` at start and `service status` prints "service definition outdated, run `agent-history-hub service install`". The Hub never rewrites the definition itself.
+- `healthcheck` reads the same `AGENT_HISTORY_LISTEN`, so `AGENT_HISTORY_LISTEN=127.0.0.1:7878 agent-history-hub healthcheck` checks the service.
+- System-wide (root) services are out of scope.
+
+Source: [Hub: run as a launchd / systemd user service](https://github.com/tedkulp/agent-history/issues/95), [ADR 0002](../adr/0002-hub-ships-in-collector-archive.md)
 
 ## 3. Data
 
@@ -690,7 +715,7 @@ Source: [Hub deployment shape](https://github.com/tedkulp/agent-history/issues/1
 
 ### 4.9 Logging
 
-- `log/slog` text to stdout at `AGENT_HISTORY_LOG_LEVEL`.
+- `log/slog` text to stdout at `AGENT_HISTORY_LOG_LEVEL`. As a per-user service, that is `hub.log` on macOS and journald on Linux (§2.7).
 - `info`: start-up steps with counts, migrations, backups, Machine registration, each `426`.
 - `debug`: each ingest chunk and each parse with its duration.
 - `warn`: parse failures (Session id, Source, error), `409`s, `4xx` responses.
