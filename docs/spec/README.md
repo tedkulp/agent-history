@@ -143,7 +143,7 @@ On every PR and on `main`: `go vet`, `go test ./...`, `goreleaser check`, `gorel
 
 ### 5.5 Upgrading
 
-- **Hub**: pull the new image and restart. The Hub backs up before any migration, then re-parses stale Sessions in the background (`hub.md` §4.1, §4.5).
+- **Hub**: in Docker, pull the new image and restart. As a per-user service, replace the binary or `mise upgrade`; the running Hub notices the new version within 5 minutes and restarts itself (`hub.md` §4.12), and `agent-history-hub service restart` restarts at once. Either way the Hub backs up before any migration, then re-parses stale Sessions in the background (`hub.md` §4.1, §4.5).
 - **Collector**: on each Machine, replace the binary at the service's path with the new release (`install -m 755`, never `cp` over it), or `mise upgrade` under mise. The running Collector notices the new version within one rescan and restarts itself; `agent-history service restart` restarts at once (`collector.md` §4.9).
 - **Order**: upgrade the Hub first. With additive `/api/v1` changes either order works. When the floor moves, old Collectors get `426` until their Machine upgrades, and lose nothing: the files on disk are the queue, and the reconcile after upgrading ships whatever they held back.
 - **Rollback** of the Hub: restore the `pre-migrate-*.db` backup and run the old image (`hub.md` §4.8).

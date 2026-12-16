@@ -229,8 +229,13 @@ func serve(args []string) error {
 	}
 	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	slog.SetDefault(log)
+	// A per-user service restarts into a new binary after an upgrade
+	// (hub.md §4.12); without one there is nothing to check.
+	var checkVersion func(context.Context) (string, error)
 	if home, err := os.UserHomeDir(); err == nil {
-		warnOutdated(log, serviceManager(home).Path())
+		svcPath := serviceManager(home).Path()
+		warnOutdated(log, svcPath)
+		checkVersion = upgradeCheck(svcPath, log)
 	}
 
 	// The default directories are per-user, so keep them private.
@@ -242,6 +247,9 @@ func serve(args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	// restart shuts the Hub down the same way as SIGTERM.
+	ctx, restart := context.WithCancel(ctx)
+	defer restart()
 
 	st, err := store.OpenWith(ctx, cfg.Data, parsers, store.Options{BackupDir: cfg.BackupDir})
 	if err != nil {
@@ -269,6 +277,13 @@ func serve(args []string) error {
 	// A nil BackupAt turns off the schedule and the catch-up (hub.md §4.8).
 	sched := &backup.Scheduler{Store: st, Dir: cfg.BackupDir, At: cfg.BackupAt, Keep: cfg.BackupKeep, Log: log}
 	bg.Go(func() { sched.Run(bgCtx) })
+	if checkVersion != nil {
+		bg.Go(func() {
+			if watchUpgrade(bgCtx, log, checkVersion, buildinfo.Version, upgradeCheckInterval, upgradeCheckTimeout) {
+				restart()
+			}
+		})
+	}
 
 	mux := http.NewServeMux()
 	mux.Handle(protocol.APIPrefix+"/", api.New(st, log, api.Floor{HubVersion: buildinfo.Version, Min: cfg.MinCollectorVersion}))

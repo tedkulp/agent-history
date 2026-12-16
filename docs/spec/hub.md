@@ -213,6 +213,7 @@ Outside Docker, the Hub runs as a per-user service: a launchd agent on macOS, a 
 - `uninstall` stops the service and removes the definition. The database and backups stay. `start`, `stop`, `restart` and `status` work as the Collector's do.
 - **Logs.** macOS: stdout and stderr go to `$XDG_STATE_HOME/agent-history/hub.log`, defaulting to `~/.local/state/agent-history/hub.log`. Linux: journald (`journalctl --user -u agent-history-hub`).
 - **Stale definition.** The Hub's definitions carry their own template version (starting at `1`). When the installed one is older than the binary's, `serve` logs a `warn` at start and `service status` prints "service definition outdated, run `agent-history-hub service install`". The Hub never rewrites the definition itself.
+- **Upgrades.** When the binary the definition runs is upgraded, the running Hub restarts itself into it (§4.12).
 - `healthcheck` reads the same `AGENT_HISTORY_LISTEN`, so `AGENT_HISTORY_LISTEN=127.0.0.1:7878 agent-history-hub healthcheck` checks the service.
 - System-wide (root) services are out of scope.
 
@@ -505,7 +506,7 @@ Source: [Hub storage schema](https://github.com/tedkulp/agent-history/issues/12)
 
 Steps 6 and 7 are single `INSERT … SELECT` style passes on the writer. They log counts at `info`.
 
-On `SIGTERM` / `SIGINT`: stop accepting connections, end open events streams, let in-flight requests finish (up to 10 s), let the worker finish its current write transaction (it drops any parse still running outside the transaction; the queue row stays), run `PRAGMA wal_checkpoint(TRUNCATE)`, close the database, exit `0`.
+On `SIGTERM` / `SIGINT`, or when the self-restart check finds a new version (§4.12): stop accepting connections, end open events streams, let in-flight requests finish (up to 10 s), let the worker finish its current write transaction (it drops any parse still running outside the transaction; the queue row stays), run `PRAGMA wal_checkpoint(TRUNCATE)`, close the database, exit `0`.
 
 Source: [Hub deployment shape](https://github.com/tedkulp/agent-history/issues/15), [Re-parse flow when a parser changes](https://github.com/tedkulp/agent-history/issues/14), [Write the protocol spec](https://github.com/tedkulp/agent-history/issues/20) (unattached records); ordering, the newer-schema guard and shutdown filled in while writing this spec
 
@@ -716,7 +717,7 @@ Source: [Hub deployment shape](https://github.com/tedkulp/agent-history/issues/1
 ### 4.9 Logging
 
 - `log/slog` text to stdout at `AGENT_HISTORY_LOG_LEVEL`. As a per-user service, that is `hub.log` on macOS and journald on Linux (§2.7).
-- `info`: start-up steps with counts, migrations, backups, Machine registration, each `426`.
+- `info`: start-up steps with counts, migrations, backups, Machine registration, each `426`, a new version found by the self-restart check (§4.12).
 - `debug`: each ingest chunk and each parse with its duration.
 - `warn`: parse failures (Session id, Source, error), `409`s, `4xx` responses.
 - `error`: backup failures, database errors.
@@ -749,6 +750,21 @@ Source: [Hub storage schema](https://github.com/tedkulp/agent-history/issues/12)
 - The compiled-in `MinCollectorVersion` and its bump rule are in `protocol.md` §4.6. Release-wide rules are in [`README.md`](README.md).
 
 Source: [Release pipeline](https://github.com/tedkulp/agent-history/issues/17), [Hub deployment shape](https://github.com/tedkulp/agent-history/issues/15)
+
+### 4.12 Upgrades and self-restart
+
+Run as a per-user service (§2.7), the Hub restarts itself after its binary is upgraded, as the Collector does (`collector.md` §4.9). Hub and Collector upgrades usually come in lockstep, and the Hub refuses a Collector newer than it allows (`426`, `protocol.md` §4.6), so without this a Collector would stop uploading until someone restarted the Hub by hand.
+
+1. The user replaces the binary at the service's path (`install -m 755` or `mv`, never `cp` over it), or runs `mise upgrade`, which repoints the shim. The running process is still the old one.
+2. Every 5 minutes, the Hub runs `<path> version`, the path the installed service definition runs, with a 10 s timeout.
+3. If the output differs from its own version, it logs `info` "new version X found, restarting" and shuts down exactly as on `SIGTERM` (§4.1): in-flight requests drain, the worker finishes its current write, the WAL is checkpointed, and it **exits `0`**.
+4. launchd `KeepAlive` or systemd `Restart=always` starts it again, now running the new binary, which migrates as usual, writing `pre-migrate-<n>.db` first (§4.1).
+
+- With no service definition installed (the Docker image, or `serve` run by hand), nothing would start the Hub again, so there is no check.
+- If running `<path> version` fails (a missing file, a timeout, no output), the Hub logs a `warn` and carries on. It checks again 5 minutes later.
+- The Hub never downloads or installs anything itself.
+
+Source: [Hub: restart itself after its binary is upgraded](https://github.com/tedkulp/agent-history/issues/96)
 
 ## 5. Out of scope
 
