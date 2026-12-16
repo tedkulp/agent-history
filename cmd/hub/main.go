@@ -248,10 +248,9 @@ func serve(args []string) error {
 	// Live parses tell open Transcript pages to catch up (hub.md §4.5).
 	changes := live.New()
 	bg.Go(func() { worker.New(st, parsers, log).WithLive(changes).Run(bgCtx) })
-	if cfg.BackupAt != nil {
-		sched := &backup.Scheduler{Store: st, Dir: cfg.BackupDir, At: *cfg.BackupAt, Keep: cfg.BackupKeep, Log: log}
-		bg.Go(func() { sched.Run(bgCtx) })
-	}
+	// A nil BackupAt turns off the schedule and the catch-up (hub.md §4.8).
+	sched := &backup.Scheduler{Store: st, Dir: cfg.BackupDir, At: cfg.BackupAt, Keep: cfg.BackupKeep, Log: log}
+	bg.Go(func() { sched.Run(bgCtx) })
 
 	mux := http.NewServeMux()
 	mux.Handle(protocol.APIPrefix+"/", api.New(st, log, api.Floor{HubVersion: buildinfo.Version, Min: cfg.MinCollectorVersion}))

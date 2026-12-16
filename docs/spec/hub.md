@@ -63,7 +63,7 @@ Env vars only, each with a matching CLI flag. There is no config file.
 | `AGENT_HISTORY_LISTEN` | `:8080` | Listen address |
 | `AGENT_HISTORY_DATA` | `/data` | Directory holding `hub.db` (plus `hub.db-wal`, `hub.db-shm`) |
 | `AGENT_HISTORY_BACKUP_DIR` | `/backups` | Backup target |
-| `AGENT_HISTORY_BACKUP_AT` | `03:00` | Daily backup time, container-local (`TZ` is respected). Empty disables scheduled backups. |
+| `AGENT_HISTORY_BACKUP_AT` | `03:00` | Daily backup time, container-local (`TZ` is respected). Empty disables scheduled and catch-up backups. |
 | `AGENT_HISTORY_BACKUP_KEEP` | `7` | Number of scheduled backups kept |
 | `AGENT_HISTORY_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error`. `slog` text to stdout. |
 | `AGENT_HISTORY_MIN_COLLECTOR_VERSION` | unset | Raises the minimum Collector version. It can never lower the compiled-in floor (`protocol.md` §4.6). |
@@ -672,16 +672,18 @@ Source: [Web UI: browse and search screens](https://github.com/tedkulp/agent-his
 ### 4.8 Backups
 
 - **Scheduled**: every day at `AGENT_HISTORY_BACKUP_AT`, the Hub runs `VACUUM INTO` on a reader connection, so ingest keeps going. It writes to `hub-YYYYMMDD.db.tmp` in `AGENT_HISTORY_BACKUP_DIR` and renames it to `hub-YYYYMMDD.db` when done.
-- **Retention**: after each scheduled backup, delete all but the newest `AGENT_HISTORY_BACKUP_KEEP` files matching `hub-????????.db`. `pre-migrate-*.db` and manual backups are never pruned automatically.
+- **Catch-up**: at start and every hour after that, the Hub checks the newest `hub-YYYYMMDD.db` by modification time. If it is more than 24 h old, or there is none, the Hub writes today's `hub-YYYYMMDD.db` now, so a laptop asleep at the scheduled time still gets a daily backup. A catch-up backup counts toward `AGENT_HISTORY_BACKUP_KEEP` like a scheduled one. The scheduled run skips when a catch-up already wrote today's file, and the Hub runs one backup at a time.
+- An empty `AGENT_HISTORY_BACKUP_AT` turns off both the schedule and the catch-up.
+- **Retention**: after each scheduled or catch-up backup, delete all but the newest `AGENT_HISTORY_BACKUP_KEEP` files matching `hub-????????.db`. `pre-migrate-*.db` and manual backups are never pruned automatically.
 - **Manual**: `agent-history-hub backup` writes `hub-YYYYMMDD-HHMMSS.db` the same way.
 - **Pre-migration**: `pre-migrate-<user_version>.db` before any migration (§4.1).
-- A failed backup logs at `error` and is retried at the next scheduled time. It never stops the Hub.
+- A failed scheduled or catch-up backup logs at `error` and is retried at the next hourly check. It never stops the Hub.
 - The host's own backup tool picks up `/backups`; every file there is a consistent SQLite database.
 - **Rollback** of a bad upgrade: stop the Hub, copy the `pre-migrate-*.db` over `hub.db` (and delete `hub.db-wal` / `-shm`), run the old image.
 
 **Rejected:** Litestream built in (a docs mention only); volume snapshots (not consistent under WAL without care).
 
-Source: [Hub deployment shape](https://github.com/tedkulp/agent-history/issues/15); the temp-file rename, the retention glob and the manual filename filled in while writing this spec
+Source: [Hub deployment shape](https://github.com/tedkulp/agent-history/issues/15); the temp-file rename, the retention glob and the manual filename filled in while writing this spec; catch-up from [#94](https://github.com/tedkulp/agent-history/issues/94)
 
 ### 4.9 Logging
 

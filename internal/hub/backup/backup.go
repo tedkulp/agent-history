@@ -61,11 +61,21 @@ type Store interface {
 	Backup(ctx context.Context, dst string) error
 }
 
-// Scheduler takes the daily backup.
+// CheckEvery is how often the Scheduler checks for a missed daily backup.
+const CheckEvery = time.Hour
+
+// MaxAge is how old the newest scheduled backup may get before the Scheduler
+// catches up.
+const MaxAge = 24 * time.Hour
+
+// Scheduler takes the daily backup at At, and catches up a missed one: at
+// start and every CheckEvery it backs up now if the newest scheduled backup
+// is older than MaxAge, or there is none (hub.md §4.8). Run does one thing
+// at a time, so two backups never overlap.
 type Scheduler struct {
 	Store Store
 	Dir   string
-	At    config.TimeOfDay
+	At    *config.TimeOfDay // nil turns off the schedule and the catch-up
 	Keep  int
 	Log   *slog.Logger
 	Now   func() time.Time // time.Now when nil
@@ -80,32 +90,105 @@ func (s *Scheduler) now() time.Time {
 	return s.Now()
 }
 
-// Run takes a backup at every scheduled time until ctx is done. A failure is
-// logged and the next day's backup runs as usual.
+// Run takes the scheduled and catch-up backups until ctx is done. A failure
+// is logged and the next hourly check tries again. With no At it returns at
+// once.
 func (s *Scheduler) Run(ctx context.Context) {
-	var next time.Time
+	if s.At == nil {
+		return
+	}
+	sleep := time.After
+	if s.Sleep != nil {
+		sleep = s.Sleep
+	}
+	now := s.now()
+	s.catchUp(ctx, now)
+	nextSched := Next(now, *s.At)
+	nextCheck := now.Add(CheckEvery)
 	for {
-		// From the last scheduled time too, so a timer that fires early
-		// can't repeat a day.
-		now := s.now()
-		from := now
-		if next.After(from) {
-			from = next
-		}
-		next = Next(from, s.At)
-		sleep := time.After
-		if s.Sleep != nil {
-			sleep = s.Sleep
-		}
+		now = s.now()
 		select {
 		case <-ctx.Done():
 			return
-		case <-sleep(next.Sub(now)):
+		case <-sleep(earlier(nextSched, nextCheck).Sub(now)):
 		}
-		if err := s.RunOnce(ctx); err != nil && ctx.Err() == nil {
-			s.Log.Error("scheduled backup failed", "err", err)
+		now = s.now()
+		// A timer that fires early (the wall clock went back) waits again.
+		if !now.Before(nextSched) {
+			s.scheduled(ctx, now)
+			// From the last scheduled time too, so it can't repeat a day.
+			nextSched = Next(later(now, nextSched), *s.At)
+		}
+		if !now.Before(nextCheck) {
+			s.catchUp(ctx, now)
+			nextCheck = now.Add(CheckEvery)
 		}
 	}
+}
+
+func earlier(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}
+
+func later(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
+// scheduled takes the backup due at At, unless a catch-up already wrote
+// today's file.
+func (s *Scheduler) scheduled(ctx context.Context, now time.Time) {
+	dst := filepath.Join(s.Dir, ScheduledName(now))
+	if _, err := os.Stat(dst); err == nil {
+		s.Log.Info("skipped scheduled backup: already written today", "path", dst)
+		return
+	}
+	if err := s.RunOnce(ctx); err != nil && ctx.Err() == nil {
+		s.Log.Error("scheduled backup failed", "err", err)
+	}
+}
+
+// catchUp backs up now if the newest scheduled backup is older than MaxAge,
+// or there is none.
+func (s *Scheduler) catchUp(ctx context.Context, now time.Time) {
+	newest, err := s.newest()
+	if err != nil {
+		s.Log.Error("catch-up backup failed", "err", err)
+		return
+	}
+	if !newest.IsZero() && now.Sub(newest) <= MaxAge {
+		return
+	}
+	s.Log.Info("catching up a missed backup", "last", newest)
+	if err := s.RunOnce(ctx); err != nil && ctx.Err() == nil {
+		s.Log.Error("catch-up backup failed", "err", err)
+	}
+}
+
+// newest is when the newest scheduled backup was written, or zero if there
+// is none.
+func (s *Scheduler) newest() (time.Time, error) {
+	files, err := filepath.Glob(filepath.Join(s.Dir, scheduledGlob))
+	if err != nil {
+		return time.Time{}, err
+	}
+	var newest time.Time
+	for _, f := range files {
+		fi, err := os.Stat(f)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return time.Time{}, err
+		}
+		newest = later(newest, fi.ModTime())
+	}
+	return newest, nil
 }
 
 // RunOnce takes today's scheduled backup, then prunes old ones. The backup

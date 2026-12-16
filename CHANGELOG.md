@@ -9,6 +9,10 @@ One version covers the Collector and the Hub together (see
 
 ## [Unreleased]
 
+### Added
+
+- The Hub catches up a missed daily backup within an hour of waking or starting.
+
 ## [0.13.4] - 2026-11-27
 
 ### Fixed

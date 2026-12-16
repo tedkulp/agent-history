@@ -34,7 +34,7 @@ Everything is set with env vars. There is no config file. Each has a matching `s
 | `AGENT_HISTORY_LISTEN` | `:8080` | Listen address |
 | `AGENT_HISTORY_DATA` | `/data` | Directory holding `hub.db` |
 | `AGENT_HISTORY_BACKUP_DIR` | `/backups` | Backup target |
-| `AGENT_HISTORY_BACKUP_AT` | `03:00` | Daily backup time in the container's `TZ`. Empty disables scheduled backups. |
+| `AGENT_HISTORY_BACKUP_AT` | `03:00` | Daily backup time in the container's `TZ`. Empty disables scheduled and catch-up backups. |
 | `AGENT_HISTORY_BACKUP_KEEP` | `7` | Number of scheduled backups kept |
 | `AGENT_HISTORY_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `AGENT_HISTORY_MIN_COLLECTOR_VERSION` | unset | Raises the minimum Collector version the Hub accepts |
@@ -55,7 +55,7 @@ Every file the Hub writes to `/backups` is a complete, consistent SQLite databas
 
 | File | Written | Pruned |
 |---|---|---|
-| `hub-YYYYMMDD.db` | Daily at `AGENT_HISTORY_BACKUP_AT` | Only the newest `AGENT_HISTORY_BACKUP_KEEP` are kept (never fewer than the one just written) |
+| `hub-YYYYMMDD.db` | Daily at `AGENT_HISTORY_BACKUP_AT`, or within an hour of starting or waking when the newest is more than 24 h old | Only the newest `AGENT_HISTORY_BACKUP_KEEP` are kept (never fewer than the one just written) |
 | `hub-YYYYMMDD-HHMMSS.db` | On demand, by `agent-history-hub backup` | Never |
 | `pre-migrate-<n>.db` | Before an upgrade migrates the database from schema `n` | Never |
 
@@ -65,7 +65,9 @@ Take a backup now:
 docker compose exec hub agent-history-hub backup
 ```
 
-Ingest keeps running while a backup is written. A failed daily backup is logged at `error` and tried again the next day. It never stops the Hub. The Hub won't migrate the database if it can't write the `pre-migrate` backup first; `serve` exits with the reason instead.
+A Hub that was off or asleep at `AGENT_HISTORY_BACKUP_AT` catches up: at start and every hour after that, if the newest `hub-YYYYMMDD.db` is more than 24 h old, or there is none, it writes today's now. The scheduled run then skips that day. An empty `AGENT_HISTORY_BACKUP_AT` turns off both the daily backup and the catch-up.
+
+Ingest keeps running while a backup is written. A failed daily backup is logged at `error` and tried again at the next hourly check. It never stops the Hub. The Hub won't migrate the database if it can't write the `pre-migrate` backup first; `serve` exits with the reason instead.
 
 Delete old manual and `pre-migrate` backups yourself once you no longer need them.
 
