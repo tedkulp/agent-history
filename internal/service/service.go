@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"os/user"
@@ -418,6 +419,25 @@ func ExecVersion(ctx context.Context, exe string) (string, error) {
 		return "", fmt.Errorf("%s version: %w", exe, err)
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// VersionCheck runs `<exec> version` for the binary the installed service
+// definition at path runs, so a running program can restart into a new
+// version after an upgrade replaces that binary (collector.md §4.9, hub.md
+// §4.12). Without an installed definition nothing would start the program
+// again, so it returns nil: there is no check. An unreadable definition
+// logs a warn and also returns nil.
+func VersionCheck(path string, log *slog.Logger) func(context.Context) (string, error) {
+	exe, err := InstalledExec(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		log.Info("no service installed, not checking for new versions")
+		return nil
+	}
+	if err != nil {
+		log.Warn("reading the service definition, not checking for new versions", "err", err)
+		return nil
+	}
+	return func(ctx context.Context) (string, error) { return ExecVersion(ctx, exe) }
 }
 
 // RunFunc runs a command and returns its combined output.
