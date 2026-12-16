@@ -41,7 +41,7 @@ Everything is set with env vars. There is no config file. Each has a matching `s
 | `AGENT_HISTORY_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `AGENT_HISTORY_MIN_COLLECTOR_VERSION` | unset | Raises the minimum Collector version the Hub accepts |
 | `AGENT_HISTORY_PUBLIC_URL` | unset | Base URL of the web UI, such as `https://history.example.com`, for the links the MCP endpoint returns. Unset, links use the scheme and host each request arrived on. |
-| `TZ` | UTC | Time zone for the Web UI and the backup schedule |
+| `TZ` | UTC in the image; the Machine's own time zone outside it | Time zone for the Web UI and the backup schedule |
 
 The Docker image sets `AGENT_HISTORY_DATA=/data` and `AGENT_HISTORY_BACKUP_DIR=/backups`, so a container uses its volumes. Outside the image, `serve` creates both directories (mode `0700`) if they are missing, and `agent-history-hub backup` and `reparse` find the same database from a shell as the running Hub.
 
@@ -158,10 +158,10 @@ It prints `installed and started <definition path>, listening on 127.0.0.1:7878`
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--listen <addr>` | `127.0.0.1:7878` | Listen address. Loopback only; see [Listening on the network](#listening-on-the-network) before changing it. |
+| `--listen <addr>` | `127.0.0.1:7878` | Listen address. The default is loopback only; see [Listening on the network](#listening-on-the-network) before changing it. |
 | `--data <dir>` | `$XDG_DATA_HOME/agent-history/hub`, else `~/.local/share/agent-history/hub` | Directory holding `hub.db` |
 | `--backup-dir <dir>` | `backups` under the default data directory | Backup target |
-| `--exec <path>` | The mise shim `$MISE_DATA_DIR/shims/agent-history-hub` if it exists, else the binary you ran | The path the service runs. A versioned mise install path is refused, because the next `mise upgrade` would remove it. |
+| `--exec <path>` | The mise shim `$MISE_DATA_DIR/shims/agent-history-hub` if it exists, else the binary you ran | The path the service runs. Without `--exec`, `install` refuses to use a versioned mise install path, because the next `mise upgrade` would remove it. |
 
 `--data` and `--backup-dir` are made absolute. The settings are written into the service definition; there is no config file. To change one, run `service install` again with every flag you want: it rewrites the definition and restarts the service, and a flag you leave out goes back to its default. The other settings in [Configuration](#configuration) keep their defaults under the service. The daily backup runs at `03:00` in the Machine's own time zone.
 
@@ -203,7 +203,7 @@ agent-history-hub backup
 
 `backup` and `reparse` find the service's database by the same defaults. If you installed with `--data` or `--backup-dir`, pass the same flags to them.
 
-A laptop that is asleep at `03:00` still gets its daily backup: within an hour of waking, the Hub writes today's when the newest is more than 24 h old. Your Machine's own backup tool can copy the backup directory at any time.
+A laptop that is asleep at `03:00` still gets its daily backup: the Hub writes today's within an hour of waking or starting. Your Machine's own backup tool can copy the backup directory at any time.
 
 ### Upgrades
 
@@ -211,7 +211,7 @@ Upgrade both binaries the way you installed them: download the new archive and `
 
 You don't restart anything. Every 5 minutes the Hub runs `<path> version` on the path its service runs. When the version differs from its own, it logs `new version X found, restarting`, shuts down as on `service stop`, and launchd or systemd starts the new binary. An upgrade that changes the schema writes `pre-migrate-<n>.db` before it migrates. The Collector restarts onto its new binary within one rescan. To restart the Hub at once, run `agent-history-hub service restart`.
 
-The check runs only when a service definition is installed for your user. A `serve` you start by hand next to an installed service also exits once the service's binary changes, so stop the service first to run another Hub by hand.
+The check runs only when a service definition is installed for your user. A `serve` you start by hand next to an installed service checks too, and exits once the service's binary prints a version other than its own: an older binary or a development build exits at the first check, 5 minutes in. Stop the service first to run another Hub by hand.
 
 ### Rolling back without Docker
 
@@ -241,7 +241,7 @@ Open `http://127.0.0.1:7878/`. For the [MCP endpoint](../README.md#mcp-endpoint)
 
 History stays on the Machine:
 
-- **The Hub makes no outbound connections.** It never phones home, checks for updates over the network or downloads anything. Its upgrade check runs the local binary's `version`, and the Web UI's scripts and styles are served by the Hub itself.
+- **The Hub makes no outbound connections.** It never phones home, checks for updates over the network or downloads anything. Its upgrade check runs the local binary's `version`, and the Web UI's scripts and styles are served by the Hub itself. One caveat: a Transcript whose Markdown embeds a remote image (`![](https://…)`) makes your browser fetch that image when you open the page, as any Markdown viewer would.
 - **It listens on loopback only** (`127.0.0.1:7878`), so nothing else on the network can connect to it.
 - **The Collector sends history only to its `hub_url`**, here the Hub on the same Machine.
 

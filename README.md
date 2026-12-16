@@ -29,10 +29,10 @@ Supported today: **Claude Code**, **Codex**, **oh-my-pi**, **opencode** and **He
   lets Claude Code or Codex search your past sessions mid-task.
 - **Keep projects private.** Sessions from directories you
   [exclude](#keep-a-project-off-the-hub) never leave the Machine.
-- **Small to run.** One Docker image, or one binary run as a user service,
-  with SQLite inside, daily backups, and a backup before every schema
-  change. The Collector is one binary that runs as a launchd or systemd
-  user service.
+- **Small to run.** The Hub is one Docker image or one binary run as a
+  user service, with SQLite inside, daily backups, and a backup before
+  every schema change. The Collector is one binary run as a launchd or
+  systemd user service.
 - **Or keep it all on one Machine.** Run the Hub next to the Collector on a
   work laptop, listening on loopback only, and no history leaves it.
 
