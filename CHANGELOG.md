@@ -11,6 +11,7 @@ One version covers the Collector and the Hub together (see
 
 ### Added
 
+- The Hub binary `agent-history-hub` now ships in the release archives for macOS and Linux, next to `agent-history`.
 - The Hub catches up a missed daily backup within an hour of waking or starting.
 
 ### Changed

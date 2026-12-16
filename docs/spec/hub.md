@@ -25,7 +25,7 @@ Source: [Hub language and web UI stack](https://github.com/tedkulp/agent-history
 ### 2.1 Binary and stack
 
 - The Hub binary is **`agent-history-hub`** (`cmd/hub`). It lives in the same Go module as the Collector (`cmd/collector`) and shares the `protocol` package with it (`protocol.md` §2.1).
-- It ships only in the Hub image. There are no standalone Hub binaries on the GitHub Release.
+- It ships in the Hub image (linux) and, for `darwin` and `linux` on `amd64` and `arm64`, inside the Collector's release archive `agent-history_<os>_<arch>.tar.gz` ([ADR 0002](../adr/0002-hub-ships-in-collector-archive.md)). There is no separate Hub archive.
 - Stack:
   - Go, stdlib `net/http` with Go 1.22+ routing patterns
   - `modernc.org/sqlite` (pure Go, FTS5 included), built with `CGO_ENABLED=0`

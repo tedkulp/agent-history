@@ -1,8 +1,9 @@
 # Releasing
 
-One `vX.Y.Z` tag releases the Collector archives and the Hub image together
-(`docs/spec/README.md` §5). `.github/workflows/release.yml` does the work;
-`.goreleaser.yaml` says what gets built.
+One `vX.Y.Z` tag releases the archives (each holds both `agent-history` and
+`agent-history-hub`) and the Hub image together (`docs/spec/README.md` §5).
+`.github/workflows/release.yml` does the work; `.goreleaser.yaml` says what
+gets built.
 
 ## Cut a release
 
@@ -40,8 +41,9 @@ Collector floor check. Nothing else is published.
 
 ## Check before tagging
 
-- `just snapshot` builds the four archives and both image architectures into
-  `dist/` and publishes nothing (needs `goreleaser` on your PATH).
+- `just snapshot` builds the four archives (each with both binaries) and both
+  image architectures into `dist/` and publishes nothing (needs `goreleaser`
+  on your PATH).
 - `go run ./internal/release/floorcheck v0.2.0` runs the floor check.
 - `go run ./internal/release/notes v0.2.0` prints the release notes, or
   fails if the changelog section is missing.
