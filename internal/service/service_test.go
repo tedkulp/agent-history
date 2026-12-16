@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -445,5 +446,26 @@ func TestExecVersion(t *testing.T) {
 	}
 	if _, err := ExecVersion(context.Background(), filepath.Join(dir, "missing")); err == nil {
 		t.Fatal("no error for a missing binary")
+	}
+}
+
+func TestVersionCheckWithoutADefinitionIsNil(t *testing.T) {
+	if check := VersionCheck(filepath.Join(t.TempDir(), "agent-history-hub.service"), slog.New(slog.DiscardHandler)); check != nil {
+		t.Fatal("got a version check with no service definition installed")
+	}
+}
+
+func TestVersionCheckRunsTheDefinitionsExecutable(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "agent-history-hub")
+	os.WriteFile(exe, []byte("#!/bin/sh\n[ \"$1\" = version ] && echo 1.2.3\n"), 0o755)
+	path := filepath.Join(dir, "agent-history-hub.service")
+	os.WriteFile(path, Hub.Unit(Definition{Exec: exe, Home: dir}), 0o644)
+	check := VersionCheck(path, slog.New(slog.DiscardHandler))
+	if check == nil {
+		t.Fatal("no check with a definition installed")
+	}
+	if v, err := check(context.Background()); err != nil || v != "1.2.3" {
+		t.Fatalf("check = %q, %v", v, err)
 	}
 }

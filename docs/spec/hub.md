@@ -761,6 +761,8 @@ Run as a per-user service (§2.7), the Hub restarts itself after its binary is u
 4. launchd `KeepAlive` or systemd `Restart=always` starts it again, now running the new binary, which migrates as usual, writing `pre-migrate-<n>.db` first (§4.1).
 
 - With no service definition installed (the Docker image, or `serve` run by hand), nothing would start the Hub again, so there is no check.
+- The check goes by whether a definition is installed for the user, not by how this process was started. A `serve` run by hand next to an installed service checks too, and exits `0` once the service's binary prints a different version; a development build, whose version never matches, exits at the first check, 5 minutes in. Stop the service, or uninstall it, to run another Hub by hand.
+- The definition is read once, at start. Installing or changing it takes effect when the Hub next starts.
 - If running `<path> version` fails (a missing file, a timeout, no output), the Hub logs a `warn` and carries on. It checks again 5 minutes later.
 - The Hub never downloads or installs anything itself.
 

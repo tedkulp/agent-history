@@ -34,6 +34,7 @@ import (
 	"github.com/tedkulp/agent-history/internal/hub/store"
 	"github.com/tedkulp/agent-history/internal/hub/web"
 	"github.com/tedkulp/agent-history/internal/hub/worker"
+	"github.com/tedkulp/agent-history/internal/service"
 	"github.com/tedkulp/agent-history/protocol"
 )
 
@@ -235,7 +236,7 @@ func serve(args []string) error {
 	if home, err := os.UserHomeDir(); err == nil {
 		svcPath := serviceManager(home).Path()
 		warnOutdated(log, svcPath)
-		checkVersion = upgradeCheck(svcPath, log)
+		checkVersion = service.VersionCheck(svcPath, log)
 	}
 
 	// The default directories are per-user, so keep them private.

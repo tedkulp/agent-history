@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -59,6 +60,7 @@ func installFakeService(t *testing.T, version string) {
 }
 
 func shortUpgradeInterval(t *testing.T) {
+	t.Helper()
 	old := upgradeCheckInterval
 	upgradeCheckInterval = 20 * time.Millisecond
 	t.Cleanup(func() { upgradeCheckInterval = old })
@@ -103,30 +105,32 @@ func TestServeKeepsRunningWhenTheServiceBinaryIsTheSameVersion(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 	// Stop it the usual way.
-	p, _ := os.FindProcess(os.Getpid())
-	p.Signal(os.Interrupt)
+	syscall.Kill(os.Getpid(), syscall.SIGTERM)
 	if err := <-errc; err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestNoUpgradeCheckWithoutAServiceDefinition(t *testing.T) {
-	var buf bytes.Buffer
-	log := slog.New(slog.NewTextHandler(&buf, nil))
-	if check := upgradeCheck(filepath.Join(t.TempDir(), "agent-history-hub.service"), log); check != nil {
-		t.Fatal("got a version check with no service definition installed")
+func TestServeRunsNoUpgradeCheckWithoutAServiceDefinition(t *testing.T) {
+	shortUpgradeInterval(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	data, backups := t.TempDir(), t.TempDir()
+	addr := freeAddr(t)
+	errc := make(chan error, 1)
+	go func() {
+		errc <- serve([]string{"--listen", addr, "--data", data, "--backup-dir", backups, "--backup-at", ""})
+	}()
+	waitHealthy(t, addr, errc)
+	select {
+	case err := <-errc:
+		t.Fatalf("serve exited (%v) with no service definition", err)
+	case <-time.After(300 * time.Millisecond):
 	}
-}
-
-func TestUpgradeCheckRunsTheDefinitionsExecutable(t *testing.T) {
-	installFakeService(t, "1.2.3")
-	home, _ := os.UserHomeDir()
-	check := upgradeCheck(serviceManager(home).Path(), slog.New(slog.DiscardHandler))
-	if check == nil {
-		t.Fatal("no check with a definition installed")
-	}
-	if v, err := check(context.Background()); err != nil || v != "1.2.3" {
-		t.Fatalf("check = %q, %v", v, err)
+	syscall.Kill(os.Getpid(), syscall.SIGTERM)
+	if err := <-errc; err != nil {
+		t.Fatal(err)
 	}
 }
 

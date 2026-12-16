@@ -7,7 +7,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -127,7 +126,7 @@ func run() error {
 	if installed, outdated, err := service.Collector.Outdated(svcPath); err == nil && installed && outdated {
 		log.Warn(service.Collector.OutdatedMsg())
 	}
-	rc.CheckVersion = execVersionCheck(svcPath, log)
+	rc.CheckVersion = service.VersionCheck(svcPath, log)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -172,23 +171,6 @@ func logRotation(dir string, log *slog.Logger) func() {
 			log.Info("rotated the log", "path", r.Path)
 		}
 	}
-}
-
-// execVersionCheck runs the binary the installed service runs with
-// `version`, so the runner can restart into a new version after an upgrade
-// replaces it (collector.md §4.9). Without an installed service there is
-// nothing to restart it, so there is no check.
-func execVersionCheck(svcPath string, log *slog.Logger) func(context.Context) (string, error) {
-	exe, err := service.InstalledExec(svcPath)
-	if errors.Is(err, fs.ErrNotExist) {
-		log.Info("no service installed, not checking for new versions")
-		return nil
-	}
-	if err != nil {
-		log.Warn("reading the service definition, not checking for new versions", "err", err)
-		return nil
-	}
-	return func(ctx context.Context) (string, error) { return service.ExecVersion(ctx, exe) }
 }
 
 // runnerConfig sets up a Run, or a one-shot sync, from cfg.
