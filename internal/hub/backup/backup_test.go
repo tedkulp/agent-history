@@ -302,6 +302,19 @@ func TestRunNeverBacksUpTwiceOnTheSameDay(t *testing.T) {
 	}
 }
 
+func TestRunCatchUpNeverRewritesTodaysFile(t *testing.T) {
+	dir := t.TempDir()
+	// Today's file is more than 24 h old by its time, as after the wall
+	// clock steps back: it still counts as today's backup.
+	dated(t, dir, "hub-20260903.db", day(2, 8, 0))
+	c := newClock(day(3, 9, 0), day(3, 11, 30))
+	st := &fakeStore{now: c.Now}
+	run(t, scheduler(dir, st), c)
+	if got := st.backups(); len(got) != 0 {
+		t.Errorf("backups %v, want none", got)
+	}
+}
+
 func TestRunWithNoBackupTimeIsDisabled(t *testing.T) {
 	dir := t.TempDir()
 	c := newClock(day(3, 9, 0), day(5, 9, 0))

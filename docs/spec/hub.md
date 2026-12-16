@@ -672,12 +672,12 @@ Source: [Web UI: browse and search screens](https://github.com/tedkulp/agent-his
 ### 4.8 Backups
 
 - **Scheduled**: every day at `AGENT_HISTORY_BACKUP_AT`, the Hub runs `VACUUM INTO` on a reader connection, so ingest keeps going. It writes to `hub-YYYYMMDD.db.tmp` in `AGENT_HISTORY_BACKUP_DIR` and renames it to `hub-YYYYMMDD.db` when done.
-- **Catch-up**: at start and every hour after that, the Hub checks the newest `hub-YYYYMMDD.db` by modification time. If it is more than 24 h old, or there is none, the Hub writes today's `hub-YYYYMMDD.db` now, so a laptop asleep at the scheduled time still gets a daily backup. A catch-up backup counts toward `AGENT_HISTORY_BACKUP_KEEP` like a scheduled one. The scheduled run skips when a catch-up already wrote today's file, and the Hub runs one backup at a time.
+- **Catch-up**: at start and every hour after that, the Hub checks the newest `hub-YYYYMMDD.db` by modification time. If it is more than 24 h old, or there is none, the Hub writes today's `hub-YYYYMMDD.db` now, so a laptop asleep at the scheduled time still gets a daily backup. A catch-up backup counts toward `AGENT_HISTORY_BACKUP_KEEP` like a scheduled one. Neither writes today's file a second time: the scheduled run skips when a catch-up already wrote it, and the catch-up skips when it exists. The Hub runs one scheduled or catch-up backup at a time.
 - An empty `AGENT_HISTORY_BACKUP_AT` turns off both the schedule and the catch-up.
 - **Retention**: after each scheduled or catch-up backup, delete all but the newest `AGENT_HISTORY_BACKUP_KEEP` files matching `hub-????????.db`. `pre-migrate-*.db` and manual backups are never pruned automatically.
 - **Manual**: `agent-history-hub backup` writes `hub-YYYYMMDD-HHMMSS.db` the same way.
 - **Pre-migration**: `pre-migrate-<user_version>.db` before any migration (§4.1).
-- A failed scheduled or catch-up backup logs at `error` and is retried at the next hourly check. It never stops the Hub.
+- A failed scheduled or catch-up backup logs at `error`; the hourly check retries it once the newest `hub-YYYYMMDD.db` is more than 24 h old (at once, for a failed catch-up). It never stops the Hub.
 - The host's own backup tool picks up `/backups`; every file there is a consistent SQLite database.
 - **Rollback** of a bad upgrade: stop the Hub, copy the `pre-migrate-*.db` over `hub.db` (and delete `hub.db-wal` / `-shm`), run the old image.
 

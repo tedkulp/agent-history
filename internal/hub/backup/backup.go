@@ -61,16 +61,16 @@ type Store interface {
 	Backup(ctx context.Context, dst string) error
 }
 
-// CheckEvery is how often the Scheduler checks for a missed daily backup.
-const CheckEvery = time.Hour
+// checkEvery is how often the Scheduler checks for a missed daily backup.
+const checkEvery = time.Hour
 
-// MaxAge is how old the newest scheduled backup may get before the Scheduler
+// maxAge is how old the newest scheduled backup may get before the Scheduler
 // catches up.
-const MaxAge = 24 * time.Hour
+const maxAge = 24 * time.Hour
 
 // Scheduler takes the daily backup at At, and catches up a missed one: at
-// start and every CheckEvery it backs up now if the newest scheduled backup
-// is older than MaxAge, or there is none (hub.md §4.8). Run does one thing
+// start and every checkEvery it backs up now if the newest scheduled backup
+// is older than maxAge, or there is none (hub.md §4.8). Run does one thing
 // at a time, so two backups never overlap.
 type Scheduler struct {
 	Store Store
@@ -104,7 +104,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 	now := s.now()
 	s.catchUp(ctx, now)
 	nextSched := Next(now, *s.At)
-	nextCheck := now.Add(CheckEvery)
+	nextCheck := now.Add(checkEvery)
 	for {
 		now = s.now()
 		select {
@@ -115,13 +115,13 @@ func (s *Scheduler) Run(ctx context.Context) {
 		now = s.now()
 		// A timer that fires early (the wall clock went back) waits again.
 		if !now.Before(nextSched) {
-			s.scheduled(ctx, now)
+			s.runScheduled(ctx, now)
 			// From the last scheduled time too, so it can't repeat a day.
 			nextSched = Next(later(now, nextSched), *s.At)
 		}
 		if !now.Before(nextCheck) {
 			s.catchUp(ctx, now)
-			nextCheck = now.Add(CheckEvery)
+			nextCheck = now.Add(checkEvery)
 		}
 	}
 }
@@ -140,39 +140,47 @@ func later(a, b time.Time) time.Time {
 	return b
 }
 
-// scheduled takes the backup due at At, unless a catch-up already wrote
+// runScheduled takes the backup due at At, unless a catch-up already wrote
 // today's file.
-func (s *Scheduler) scheduled(ctx context.Context, now time.Time) {
-	dst := filepath.Join(s.Dir, ScheduledName(now))
-	if _, err := os.Stat(dst); err == nil {
-		s.Log.Info("skipped scheduled backup: already written today", "path", dst)
+func (s *Scheduler) runScheduled(ctx context.Context, now time.Time) {
+	if s.writtenToday(now) {
+		s.Log.Info("skipped scheduled backup: already written today", "path", filepath.Join(s.Dir, ScheduledName(now)))
 		return
 	}
-	if err := s.RunOnce(ctx); err != nil && ctx.Err() == nil {
-		s.Log.Error("scheduled backup failed", "err", err)
-	}
+	s.backUp(ctx, "scheduled backup failed")
 }
 
-// catchUp backs up now if the newest scheduled backup is older than MaxAge,
-// or there is none.
+// catchUp backs up now if the newest scheduled backup is older than maxAge,
+// or there is none, and today's file isn't written yet.
 func (s *Scheduler) catchUp(ctx context.Context, now time.Time) {
-	newest, err := s.newest()
+	newest, err := s.newestModTime()
 	if err != nil {
 		s.Log.Error("catch-up backup failed", "err", err)
 		return
 	}
-	if !newest.IsZero() && now.Sub(newest) <= MaxAge {
+	if !newest.IsZero() && now.Sub(newest) <= maxAge || s.writtenToday(now) {
 		return
 	}
 	s.Log.Info("catching up a missed backup", "last", newest)
+	s.backUp(ctx, "catch-up backup failed")
+}
+
+// writtenToday reports whether today's scheduled backup file exists.
+func (s *Scheduler) writtenToday(now time.Time) bool {
+	_, err := os.Stat(filepath.Join(s.Dir, ScheduledName(now)))
+	return err == nil
+}
+
+// backUp runs RunOnce and logs a failure as failMsg.
+func (s *Scheduler) backUp(ctx context.Context, failMsg string) {
 	if err := s.RunOnce(ctx); err != nil && ctx.Err() == nil {
-		s.Log.Error("catch-up backup failed", "err", err)
+		s.Log.Error(failMsg, "err", err)
 	}
 }
 
-// newest is when the newest scheduled backup was written, or zero if there
-// is none.
-func (s *Scheduler) newest() (time.Time, error) {
+// newestModTime is when the newest scheduled backup was written, or zero if
+// there is none.
+func (s *Scheduler) newestModTime() (time.Time, error) {
 	files, err := filepath.Glob(filepath.Join(s.Dir, scheduledGlob))
 	if err != nil {
 		return time.Time{}, err
