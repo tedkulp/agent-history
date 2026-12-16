@@ -45,6 +45,9 @@ commands:
   backup      write one backup now, next to the running Hub
   reparse     --all | --source <source> | --session <id>
               queue Sessions to be parsed again by the running Hub
+  service     install [--exec <path>] [--listen <addr>] [--data <dir>]
+              [--backup-dir <dir>] | uninstall | start | stop | restart | status
+              run the Hub as a launchd or systemd user service
   version     print the version
 `
 
@@ -63,6 +66,8 @@ func main() {
 		err = backupNow(os.Args[2:])
 	case "reparse":
 		err = reparse(os.Args[2:])
+	case "service":
+		err = serviceCmd(os.Args[2:])
 	case "version":
 		fmt.Println(buildinfo.Version)
 	default:
@@ -224,6 +229,9 @@ func serve(args []string) error {
 	}
 	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	slog.SetDefault(log)
+	if home, err := os.UserHomeDir(); err == nil {
+		warnOutdated(log, serviceManager(home).Path())
+	}
 
 	// The default directories are per-user, so keep them private.
 	for _, dir := range []string{cfg.Data, cfg.BackupDir} {

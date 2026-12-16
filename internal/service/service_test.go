@@ -16,7 +16,7 @@ var update = flag.Bool("update", false, "rewrite the golden files in testdata")
 
 func golden(t *testing.T, name string, got []byte) {
 	t.Helper()
-	path := filepath.Join("testdata", name)
+	path := filepath.Join("testdata", filepath.FromSlash(name))
 	if *update {
 		if err := os.WriteFile(path, got, 0o644); err != nil {
 			t.Fatal(err)
@@ -38,7 +38,7 @@ var tedDef = Definition{
 }
 
 func TestPlistGolden(t *testing.T) {
-	golden(t, "default.plist", Plist(tedDef))
+	golden(t, "collector/default.plist", Collector.Plist(tedDef))
 }
 
 func TestPlistEscapesAndPassesEnv(t *testing.T) {
@@ -48,12 +48,12 @@ func TestPlistEscapesAndPassesEnv(t *testing.T) {
 		LogPath: "/Users/a&b/state/collector.log",
 		Env:     map[string]string{"XDG_STATE_HOME": "/Users/a&b/state", "MISE_DATA_DIR": "/opt/<mise>"},
 	}
-	golden(t, "env.plist", Plist(d))
+	golden(t, "collector/env.plist", Collector.Plist(d))
 }
 
 func TestUnitGolden(t *testing.T) {
 	d := Definition{Exec: "/home/ted/.local/share/mise/shims/agent-history", Home: "/home/ted"}
-	golden(t, "default.service", Unit(d))
+	golden(t, "collector/default.service", Collector.Unit(d))
 }
 
 func TestUnitQuotesAndPassesEnv(t *testing.T) {
@@ -62,24 +62,24 @@ func TestUnitQuotesAndPassesEnv(t *testing.T) {
 		Home: "/home/ted",
 		Env:  map[string]string{"XDG_CONFIG_HOME": "/home/ted/my config", "MISE_DATA_DIR": `/home/ted/"mise"`},
 	}
-	golden(t, "env.service", Unit(d))
+	golden(t, "collector/env.service", Collector.Unit(d))
 }
 
 func TestInstalledVersion(t *testing.T) {
 	dir := t.TempDir()
-	for name, b := range map[string][]byte{"a.plist": Plist(tedDef), "a.service": Unit(tedDef)} {
+	for name, b := range map[string][]byte{"a.plist": Collector.Plist(tedDef), "a.service": Collector.Unit(tedDef)} {
 		p := filepath.Join(dir, name)
 		os.WriteFile(p, b, 0o644)
-		if v, err := InstalledVersion(p); err != nil || v != TemplateVersion {
-			t.Fatalf("%s: version %d, %v; want %d", name, v, err, TemplateVersion)
+		if v, err := Collector.InstalledVersion(p); err != nil || v != Collector.TemplateVersion {
+			t.Fatalf("%s: version %d, %v; want %d", name, v, err, Collector.TemplateVersion)
 		}
 	}
 	old := filepath.Join(dir, "old.plist")
 	os.WriteFile(old, []byte("<plist></plist>"), 0o644)
-	if v, err := InstalledVersion(old); err != nil || v != 0 {
+	if v, err := Collector.InstalledVersion(old); err != nil || v != 0 {
 		t.Fatalf("unmarked definition: version %d, %v; want 0", v, err)
 	}
-	if _, err := InstalledVersion(filepath.Join(dir, "missing")); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := Collector.InstalledVersion(filepath.Join(dir, "missing")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("missing definition: err %v, want ErrNotExist", err)
 	}
 }
@@ -87,18 +87,18 @@ func TestInstalledVersion(t *testing.T) {
 func TestShimPath(t *testing.T) {
 	env := map[string]string{}
 	getenv := func(k string) string { return env[k] }
-	if got := ShimPath(getenv, "/home/ted"); got != "/home/ted/.local/share/mise/shims/agent-history" {
+	if got := Collector.ShimPath(getenv, "/home/ted"); got != "/home/ted/.local/share/mise/shims/agent-history" {
 		t.Fatalf("default shim %q", got)
 	}
 	env["MISE_DATA_DIR"] = "/opt/mise"
-	if got := ShimPath(getenv, "/home/ted"); got != "/opt/mise/shims/agent-history" {
+	if got := Collector.ShimPath(getenv, "/home/ted"); got != "/opt/mise/shims/agent-history" {
 		t.Fatalf("MISE_DATA_DIR shim %q", got)
 	}
 }
 
 func TestDefinitionEnv(t *testing.T) {
 	env := map[string]string{"XDG_CONFIG_HOME": "/c", "PATH": "/bin", "CLAUDE_CONFIG_DIR": "/opt/claude"}
-	got := DefinitionEnv(func(k string) string { return env[k] })
+	got := Collector.DefinitionEnv(func(k string) string { return env[k] })
 	if len(got) != 1 || got["XDG_CONFIG_HOME"] != "/c" {
 		t.Fatalf("env %v: want only XDG_CONFIG_HOME", got)
 	}
@@ -126,12 +126,13 @@ func newManager(t *testing.T, goos string) (*Manager, *fakeRunner) {
 	f := &fakeRunner{fail: map[string]error{}}
 	home := t.TempDir()
 	return &Manager{
-		OS:     goos,
-		Home:   home,
-		UID:    501,
-		User:   "ted",
-		Getenv: func(string) string { return "" },
-		Run:    f.run,
+		Program: Collector,
+		OS:      goos,
+		Home:    home,
+		UID:     501,
+		User:    "ted",
+		Getenv:  func(string) string { return "" },
+		Run:     f.run,
 	}, f
 }
 
@@ -163,7 +164,7 @@ func TestLaunchdInstallIsIdempotent(t *testing.T) {
 			"launchctl bootstrap gui/501 "+path)
 	}
 	b, _ := os.ReadFile(path)
-	if string(b) != string(Plist(m.def())) {
+	if string(b) != string(Collector.Plist(m.def())) {
 		t.Fatalf("plist not written:\n%s", b)
 	}
 	if _, err := os.Stat(filepath.Join(m.Home, "state")); err != nil {
@@ -248,7 +249,7 @@ func TestSystemdInstallIsIdempotent(t *testing.T) {
 			"systemctl --user restart agent-history.service")
 	}
 	b, _ := os.ReadFile(path)
-	if string(b) != string(Unit(m.def())) {
+	if string(b) != string(Collector.Unit(m.def())) {
 		t.Fatalf("unit not written:\n%s", b)
 	}
 }
@@ -322,20 +323,20 @@ func TestDefaultExec(t *testing.T) {
 	self := filepath.Join(home, ".local", "bin", "agent-history")
 
 	// No mise: the binary's own path.
-	if got, err := DefaultExec(getenv, home, self); err != nil || got != self {
+	if got, err := Collector.DefaultExec(getenv, home, self); err != nil || got != self {
 		t.Fatalf("no shim: %q, %v; want %q", got, err, self)
 	}
 
 	// Run from mise's installs dir with no shim: refused, naming --exec.
 	versioned := filepath.Join(home, ".local", "share", "mise", "installs", "github-tedkulp-agent-history", "0.3.0", "agent-history")
-	if _, err := DefaultExec(getenv, home, versioned); err == nil || !strings.Contains(err.Error(), "--exec") {
+	if _, err := Collector.DefaultExec(getenv, home, versioned); err == nil || !strings.Contains(err.Error(), "--exec") {
 		t.Fatalf("versioned path: %v, want an error naming --exec", err)
 	}
 	env["MISE_DATA_DIR"] = filepath.Join(home, "mise")
-	if _, err := DefaultExec(getenv, home, filepath.Join(home, "mise", "installs", "x", "agent-history")); err == nil {
+	if _, err := Collector.DefaultExec(getenv, home, filepath.Join(home, "mise", "installs", "x", "agent-history")); err == nil {
 		t.Fatal("versioned path under MISE_DATA_DIR: want an error")
 	}
-	if got, err := DefaultExec(getenv, home, versioned); err != nil || got != versioned {
+	if got, err := Collector.DefaultExec(getenv, home, versioned); err != nil || got != versioned {
 		t.Fatalf("path outside MISE_DATA_DIR's installs: %q, %v", got, err)
 	}
 
@@ -346,15 +347,15 @@ func TestDefaultExec(t *testing.T) {
 	env["MISE_DATA_DIR"] = filepath.Join(home, "linked-mise")
 	resolved := filepath.Join(real, "installs", "x", "agent-history")
 	os.WriteFile(resolved, nil, 0o755)
-	if _, err := DefaultExec(getenv, home, resolved); err == nil {
+	if _, err := Collector.DefaultExec(getenv, home, resolved); err == nil {
 		t.Fatal("versioned path under a symlinked MISE_DATA_DIR: want an error")
 	}
 
 	// A shim present wins over the binary's own path.
-	shim := ShimPath(getenv, home)
+	shim := Collector.ShimPath(getenv, home)
 	os.MkdirAll(filepath.Dir(shim), 0o755)
 	os.WriteFile(shim, nil, 0o755)
-	if got, err := DefaultExec(getenv, home, self); err != nil || got != shim {
+	if got, err := Collector.DefaultExec(getenv, home, self); err != nil || got != shim {
 		t.Fatalf("with shim: %q, %v; want %q", got, err, shim)
 	}
 }
@@ -363,15 +364,15 @@ func TestOutdatedUntilReinstalled(t *testing.T) {
 	for _, goos := range []string{"darwin", "linux"} {
 		t.Run(goos, func(t *testing.T) {
 			m, _ := newManager(t, goos)
-			if installed, _, err := Outdated(m.Path()); err != nil || installed {
+			if installed, _, err := Collector.Outdated(m.Path()); err != nil || installed {
 				t.Fatalf("nothing installed: installed=%v err=%v", installed, err)
 			}
 			// A definition written by a binary with an older template.
-			old := Plist(m.def())
+			old := Collector.Plist(m.def())
 			if goos == "linux" {
-				old = Unit(m.def())
+				old = Collector.Unit(m.def())
 			}
-			cur, prev := strconv.Itoa(TemplateVersion), strconv.Itoa(TemplateVersion-1)
+			cur, prev := strconv.Itoa(Collector.TemplateVersion), strconv.Itoa(Collector.TemplateVersion-1)
 			old = []byte(strings.NewReplacer(
 				"service template "+cur+" -->", "service template "+prev+" -->",
 				"X-AgentHistoryTemplate="+cur+"\n", "X-AgentHistoryTemplate="+prev+"\n",
@@ -382,13 +383,13 @@ func TestOutdatedUntilReinstalled(t *testing.T) {
 			if err := os.WriteFile(m.Path(), old, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if installed, outdated, err := Outdated(m.Path()); err != nil || !installed || !outdated {
+			if installed, outdated, err := Collector.Outdated(m.Path()); err != nil || !installed || !outdated {
 				t.Fatalf("older template: installed=%v outdated=%v err=%v", installed, outdated, err)
 			}
 			if err := m.Install(context.Background(), m.def()); err != nil {
 				t.Fatal(err)
 			}
-			if installed, outdated, err := Outdated(m.Path()); err != nil || !installed || outdated {
+			if installed, outdated, err := Collector.Outdated(m.Path()); err != nil || !installed || outdated {
 				t.Fatalf("after install: installed=%v outdated=%v err=%v", installed, outdated, err)
 			}
 		})
@@ -403,7 +404,7 @@ func TestInstalledExecRoundTrips(t *testing.T) {
 		`/home/ted/my tools/100%/$bin/"q"\agent-history`,
 	} {
 		d := Definition{Exec: exe, Home: "/h", LogPath: "/h/collector.log"}
-		for name, b := range map[string][]byte{"a.plist": Plist(d), "a.service": Unit(d)} {
+		for name, b := range map[string][]byte{"a.plist": Collector.Plist(d), "a.service": Collector.Unit(d)} {
 			p := filepath.Join(dir, name)
 			os.WriteFile(p, b, 0o644)
 			if got, err := InstalledExec(p); err != nil || got != exe {
