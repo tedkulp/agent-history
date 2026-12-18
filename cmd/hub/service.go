@@ -25,14 +25,25 @@ const serviceListen = "127.0.0.1:7878"
 
 const serviceUsage = "usage: agent-history-hub service install [--exec <path>] [--listen <addr>] [--data <dir>] [--backup-dir <dir>] [--backup-at <HH:MM|off>] [--backup-keep <n>] [--log-level <level>] [--public-url <url>] [--min-collector-version <version>] | uninstall | start | stop | restart | status"
 
+// installHelp heads `service install --help`, above the flags.
+const installHelp = `usage: agent-history-hub service install [flags]
+
+Writes the service definition. Each setting except --exec comes from, in order:
+its flag; the installed definition's value; the shell's $AGENT_HISTORY_* variable
+(not for --listen); the Hub's default. A flag given empty, such as --public-url="",
+resets its setting: the installed value is dropped. --backup-at off turns off
+scheduled and catch-up backups. Install again to change a setting.
+
+`
+
 // hubSettings are the Hub settings `service install` writes when asked,
 // each named as its `serve` flag.
 var hubSettings = []struct{ flag, env, usage string }{
-	{"backup-at", "AGENT_HISTORY_BACKUP_AT", "daily backup time HH:MM, or off to disable scheduled and catch-up backups"},
-	{"backup-keep", "AGENT_HISTORY_BACKUP_KEEP", "number of scheduled backups kept"},
-	{"log-level", "AGENT_HISTORY_LOG_LEVEL", "debug | info | warn | error"},
-	{"public-url", "AGENT_HISTORY_PUBLIC_URL", "base URL for links the Hub hands out, such as https://history.example.com"},
-	{"min-collector-version", "AGENT_HISTORY_MIN_COLLECTOR_VERSION", "raise the minimum Collector version"},
+	{"backup-at", "AGENT_HISTORY_BACKUP_AT", "daily backup time `HH:MM`, or off for no scheduled or catch-up backups"},
+	{"backup-keep", "AGENT_HISTORY_BACKUP_KEEP", "`number` of scheduled backups kept"},
+	{"log-level", "AGENT_HISTORY_LOG_LEVEL", "log `level`: debug | info | warn | error"},
+	{"public-url", "AGENT_HISTORY_PUBLIC_URL", "base `URL` for links the Hub hands out, such as https://history.example.com"},
+	{"min-collector-version", "AGENT_HISTORY_MIN_COLLECTOR_VERSION", "minimum Collector `version` the Hub accepts"},
 }
 
 // installFlags are `service install`'s settings, written into the
@@ -52,13 +63,17 @@ type installFlags struct {
 func parseInstallFlags(args []string) (installFlags, error) {
 	set := flag.NewFlagSet("service install", flag.ContinueOnError)
 	f := installFlags{cleared: map[string]bool{}, settings: map[string]string{}}
-	set.StringVar(&f.exe, "exec", "", "path the service runs (default: the mise shim if installed, else this binary)")
-	set.StringVar(&f.listen, "listen", "", "listen address written into the service (default: the installed one, else "+serviceListen+"; empty: "+serviceListen+")")
-	set.StringVar(&f.data, "data", "", "directory holding hub.db (default: the installed one, else $AGENT_HISTORY_DATA, else the Hub's default; empty: the default without the installed one)")
-	set.StringVar(&f.backupDir, "backup-dir", "", "backup target directory (default: the installed one, else $AGENT_HISTORY_BACKUP_DIR, else the Hub's default; empty: the default without the installed one)")
+	set.Usage = func() {
+		fmt.Fprint(set.Output(), installHelp)
+		set.PrintDefaults()
+	}
+	set.StringVar(&f.exe, "exec", "", "`path` the service runs (default: the mise shim if installed, else this binary)")
+	set.StringVar(&f.listen, "listen", "", "listen `address` (no shell variable; default "+serviceListen+")")
+	set.StringVar(&f.data, "data", "", "`directory` holding hub.db ($AGENT_HISTORY_DATA)")
+	set.StringVar(&f.backupDir, "backup-dir", "", "backup target `directory` ($AGENT_HISTORY_BACKUP_DIR)")
 	values := map[string]*string{}
 	for _, s := range hubSettings {
-		values[s.flag] = set.String(s.flag, "", s.usage+" (default: the installed value, else $"+s.env+", else the Hub's default; empty: the default without the installed value)")
+		values[s.flag] = set.String(s.flag, "", s.usage+" ($"+s.env+")")
 	}
 	if err := set.Parse(args); err != nil {
 		return installFlags{}, err
