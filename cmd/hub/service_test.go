@@ -15,7 +15,7 @@ import (
 
 func TestServiceDefinitionListensOnLoopbackByDefault(t *testing.T) {
 	getenv := func(string) string { return "" }
-	d, err := serviceDefinition(getenv, "/home/ted", "/usr/local/bin/agent-history-hub", installFlags{})
+	d, err := serviceDefinition(getenv, "/home/ted", "/usr/local/bin/agent-history-hub", installFlags{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestServiceDefinitionCarriesFlagsAndEnv(t *testing.T) {
 	}
 	wd, _ := os.Getwd()
 	d, err := serviceDefinition(func(k string) string { return env[k] }, "/home/ted", "/x/agent-history-hub",
-		installFlags{listen: "127.0.0.1:9000", data: "hub-data", backupDir: "/b"})
+		installFlags{listen: "127.0.0.1:9000", data: "hub-data", backupDir: "/b"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestServiceDefinitionCarriesFlagsAndEnv(t *testing.T) {
 func TestServiceDefinitionCarriesTheShellsDataAndBackupDirs(t *testing.T) {
 	env := map[string]string{"AGENT_HISTORY_DATA": "hub-data", "AGENT_HISTORY_BACKUP_DIR": "/srv/backups"}
 	wd, _ := os.Getwd()
-	d, err := serviceDefinition(func(k string) string { return env[k] }, "/home/ted", "/x/agent-history-hub", installFlags{})
+	d, err := serviceDefinition(func(k string) string { return env[k] }, "/home/ted", "/x/agent-history-hub", installFlags{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,9 +69,115 @@ func TestServiceDefinitionCarriesTheShellsDataAndBackupDirs(t *testing.T) {
 }
 
 func TestServiceDefinitionRejectsBadListen(t *testing.T) {
-	_, err := serviceDefinition(func(string) string { return "" }, "/h", "/x", installFlags{listen: "7878"})
+	_, err := serviceDefinition(func(string) string { return "" }, "/h", "/x", installFlags{listen: "7878"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "--listen") {
 		t.Fatalf("err %v, want one naming --listen", err)
+	}
+}
+
+// installedHubEnv is an installed definition's environment with every
+// setting `service install` writes.
+var installedHubEnv = map[string]string{
+	"HOME": "/home/ted", "AGENT_HISTORY_SERVICE": "1", "XDG_STATE_HOME": "/old-state",
+	"AGENT_HISTORY_LISTEN": "0.0.0.0:9000", "AGENT_HISTORY_DATA": "/srv/hub", "AGENT_HISTORY_BACKUP_DIR": "/srv/bk",
+}
+
+func TestServiceDefinitionKeepsInstalledSettings(t *testing.T) {
+	shell := map[string]string{"AGENT_HISTORY_DATA": "/other", "AGENT_HISTORY_BACKUP_DIR": "/other-bk"}
+	for _, tc := range []struct {
+		name string
+		f    installFlags
+		want map[string]string
+	}{
+		{"no flags keeps all three, over the shell", installFlags{},
+			map[string]string{"AGENT_HISTORY_LISTEN": "0.0.0.0:9000", "AGENT_HISTORY_DATA": "/srv/hub", "AGENT_HISTORY_BACKUP_DIR": "/srv/bk"}},
+		{"--listen changes only listen", installFlags{listen: "127.0.0.1:8000"},
+			map[string]string{"AGENT_HISTORY_LISTEN": "127.0.0.1:8000", "AGENT_HISTORY_DATA": "/srv/hub", "AGENT_HISTORY_BACKUP_DIR": "/srv/bk"}},
+		{"empty flags reset to the shell, then the default", installFlags{cleared: map[string]bool{"listen": true, "data": true}},
+			map[string]string{"AGENT_HISTORY_LISTEN": "127.0.0.1:7878", "AGENT_HISTORY_DATA": "/other", "AGENT_HISTORY_BACKUP_DIR": "/srv/bk"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, err := serviceDefinition(func(k string) string { return shell[k] }, "/home/ted", "/x", tc.f, installedHubEnv)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !maps.Equal(d.Env, tc.want) {
+				t.Fatalf("env %v, want %v", d.Env, tc.want)
+			}
+		})
+	}
+	// Without the shell's variable, an empty --data drops it.
+	d, err := serviceDefinition(func(string) string { return "" }, "/home/ted", "/x",
+		installFlags{cleared: map[string]bool{"data": true}}, installedHubEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := d.Env["AGENT_HISTORY_DATA"]; ok {
+		t.Fatalf("AGENT_HISTORY_DATA %q, want none", v)
+	}
+}
+
+func TestServiceDefinitionRejectsABadInstalledListen(t *testing.T) {
+	_, err := serviceDefinition(func(string) string { return "" }, "/h", "/x", installFlags{},
+		map[string]string{"AGENT_HISTORY_LISTEN": "7878"})
+	if err == nil || !strings.Contains(err.Error(), "AGENT_HISTORY_LISTEN") {
+		t.Fatalf("err %v, want one naming AGENT_HISTORY_LISTEN", err)
+	}
+}
+
+// fakeSystemdManager is a systemd Manager whose commands all succeed.
+func fakeSystemdManager(t *testing.T) *service.Manager {
+	return &service.Manager{
+		Program: service.Hub, OS: "linux", Home: t.TempDir(), User: "ted",
+		Getenv: func(string) string { return "" },
+		Run:    func(context.Context, string, ...string) ([]byte, error) { return nil, nil },
+	}
+}
+
+func TestServiceInstallAgainKeepsTheInstalledSettings(t *testing.T) {
+	t.Setenv("AGENT_HISTORY_DATA", "")
+	t.Setenv("AGENT_HISTORY_BACKUP_DIR", "")
+	m := fakeSystemdManager(t)
+	ctx := context.Background()
+	install := func(args ...string) map[string]string {
+		t.Helper()
+		if err := serviceInstall(ctx, m, m.Home, append([]string{"--exec", "/x/agent-history-hub"}, args...)); err != nil {
+			t.Fatal(err)
+		}
+		env, err := service.InstalledEnv(m.Path())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return env
+	}
+	check := func(env map[string]string, listen, data, backupDir string) {
+		t.Helper()
+		for k, want := range map[string]string{"AGENT_HISTORY_LISTEN": listen, "AGENT_HISTORY_DATA": data, "AGENT_HISTORY_BACKUP_DIR": backupDir} {
+			if got := env[k]; got != want {
+				t.Fatalf("%s %q, want %q", k, got, want)
+			}
+		}
+	}
+	check(install("--listen", "0.0.0.0:9000", "--data", "/srv/hub", "--backup-dir", "/srv/bk"), "0.0.0.0:9000", "/srv/hub", "/srv/bk")
+	t.Setenv("AGENT_HISTORY_DATA", "/other")
+	check(install(), "0.0.0.0:9000", "/srv/hub", "/srv/bk")
+	check(install("--listen", "127.0.0.1:8000"), "127.0.0.1:8000", "/srv/hub", "/srv/bk")
+	check(install("--data="), "127.0.0.1:8000", "/other", "/srv/bk")
+	t.Setenv("AGENT_HISTORY_DATA", "")
+	check(install("--data", "", "--listen="), "127.0.0.1:7878", "", "/srv/bk")
+}
+
+func TestServiceInstallRefusesAnUnparsableDefinition(t *testing.T) {
+	m := fakeSystemdManager(t)
+	os.MkdirAll(filepath.Dir(m.Path()), 0o755)
+	body := []byte("[Service]\nEnvironment=\"AGENT_HISTORY_DATA=/srv/hub\n")
+	os.WriteFile(m.Path(), body, 0o644)
+	err := serviceInstall(context.Background(), m, m.Home, []string{"--exec", "/x"})
+	if err == nil || !strings.Contains(err.Error(), m.Path()) {
+		t.Fatalf("err %v, want one naming %s", err, m.Path())
+	}
+	if got, _ := os.ReadFile(m.Path()); !bytes.Equal(got, body) {
+		t.Fatalf("definition rewritten to %q", got)
 	}
 }
 
