@@ -407,7 +407,7 @@ func systemdUnquote(v string) (word, rest string, ok bool) {
 	q, quoted := strings.CutPrefix(v, `"`)
 	if !quoted {
 		word, rest, _ = strings.Cut(v, " ")
-		return word, rest, true
+		return word, strings.TrimLeft(rest, " "), true
 	}
 	var w strings.Builder
 	for i := 0; i < len(q); i++ {

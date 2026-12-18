@@ -19,7 +19,8 @@ import (
 )
 
 // serviceListen is where the service listens unless install is given
-// --listen: loopback only, so no history leaves the Machine (hub.md §2.7).
+// --listen or keeps an installed address: loopback only, so no history
+// leaves the Machine (hub.md §2.7).
 const serviceListen = "127.0.0.1:7878"
 
 const serviceUsage = "usage: agent-history-hub service install [--exec <path>] [--listen <addr>] [--data <dir>] [--backup-dir <dir>] | uninstall | start | stop | restart | status"
@@ -41,11 +42,11 @@ type installFlags struct {
 func serviceDefinition(getenv func(string) string, home, exe string, f installFlags, installed map[string]string) (service.Definition, error) {
 	// setting is the flag's value, else the installed one unless the flag
 	// was given empty. from names where it came from, for errors.
-	setting := func(flag, v, k string) (val, from string) {
-		if v != "" || f.cleared[flag] {
-			return v, "--" + flag
+	setting := func(name, value, envKey string) (val, from string) {
+		if value != "" || f.cleared[name] {
+			return value, "--" + name
 		}
-		return installed[k], "installed " + k
+		return installed[envKey], "installed " + envKey
 	}
 	listen, from := setting("listen", f.listen, "AGENT_HISTORY_LISTEN")
 	if listen == "" {
@@ -56,15 +57,15 @@ func serviceDefinition(getenv func(string) string, home, exe string, f installFl
 	}
 	env := service.Hub.DefinitionEnv(getenv)
 	env["AGENT_HISTORY_LISTEN"] = listen
-	for _, s := range []struct{ flag, v, k string }{
+	for _, s := range []struct{ name, value, envKey string }{
 		{"data", f.data, "AGENT_HISTORY_DATA"},
 		{"backup-dir", f.backupDir, "AGENT_HISTORY_BACKUP_DIR"},
 	} {
-		dir, _ := setting(s.flag, s.v, s.k)
+		dir, _ := setting(s.name, s.value, s.envKey)
 		// Else the shell's variable, so the service uses the same
 		// database as `backup` and `reparse` run from this shell.
 		if dir == "" {
-			dir = getenv(s.k)
+			dir = getenv(s.envKey)
 		}
 		if dir == "" {
 			continue
@@ -74,7 +75,7 @@ func serviceDefinition(getenv func(string) string, home, exe string, f installFl
 		if err != nil {
 			return service.Definition{}, err
 		}
-		env[s.k] = abs
+		env[s.envKey] = abs
 	}
 	return service.Definition{
 		Exec:    exe,
@@ -175,8 +176,8 @@ func serviceInstall(ctx context.Context, m *service.Manager, home string, args [
 	var f installFlags
 	fs.StringVar(&f.exe, "exec", "", "path the service runs (default: the mise shim if installed, else this binary)")
 	fs.StringVar(&f.listen, "listen", "", "listen address written into the service (default: the installed one, else "+serviceListen+"; empty: "+serviceListen+")")
-	fs.StringVar(&f.data, "data", "", "directory holding hub.db (default: the installed one, else $AGENT_HISTORY_DATA, else the Hub's default; empty: skip the installed one)")
-	fs.StringVar(&f.backupDir, "backup-dir", "", "backup target directory (default: the installed one, else $AGENT_HISTORY_BACKUP_DIR, else the Hub's default; empty: skip the installed one)")
+	fs.StringVar(&f.data, "data", "", "directory holding hub.db (default: the installed one, else $AGENT_HISTORY_DATA, else the Hub's default; empty: the default without the installed one)")
+	fs.StringVar(&f.backupDir, "backup-dir", "", "backup target directory (default: the installed one, else $AGENT_HISTORY_BACKUP_DIR, else the Hub's default; empty: the default without the installed one)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
