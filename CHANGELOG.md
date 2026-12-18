@@ -9,6 +9,8 @@ One version covers the Collector and the Hub together (see
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-18
+
 ### Added
 
 - The Hub binary `agent-history-hub` now ships in the release archives for macOS and Linux, next to `agent-history`.
@@ -23,8 +25,7 @@ One version covers the Collector and the Hub together (see
 ### Fixed
 
 - `agent-history-hub backup` and `reparse` stop with an error when there is no `hub.db` in the data directory, instead of creating an empty one.
-- Claude Code's `api-request-route` lines no longer raise unknown-type Parse warnings.
-- Claude Code's `call-started` line no longer raises an unknown-type Parse warning.
+- Claude Code's `api-request-route` and `call-started` lines no longer raise unknown-type Parse warnings.
 
 ## [0.13.4] - 2026-11-27
 
@@ -200,7 +201,8 @@ One version covers the Collector and the Hub together (see
 - Release pipeline: CI, GoReleaser archives for the Collector and a
   multi-arch Hub image, published from a version tag.
 
-[Unreleased]: https://github.com/tedkulp/agent-history/compare/v0.13.4...HEAD
+[Unreleased]: https://github.com/tedkulp/agent-history/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/tedkulp/agent-history/compare/v0.13.4...v0.14.0
 [0.13.4]: https://github.com/tedkulp/agent-history/compare/v0.13.3...v0.13.4
 [0.13.3]: https://github.com/tedkulp/agent-history/compare/v0.13.2...v0.13.3
 [0.13.2]: https://github.com/tedkulp/agent-history/compare/v0.13.1...v0.13.2
