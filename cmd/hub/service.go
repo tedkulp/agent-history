@@ -116,18 +116,18 @@ func serviceDefinition(lookupEnv func(string) (string, bool), installed map[stri
 // non-empty, else the installed value unless the flag was given empty, else
 // the shell's variable when set (even empty), else nothing. Every value is
 // checked as `serve` checks it; the error names where it came from.
-func hubSettingsEnv(env map[string]string, lookupEnv func(string) (string, bool), installed, flags map[string]string) error {
+func hubSettingsEnv(env map[string]string, lookupEnv func(string) (string, bool), installed, given map[string]string) error {
 	var errs []error
 	for _, s := range hubSettings {
-		v, given := flags[s.env]
+		v, isGiven := given[s.env]
 		source := "--" + s.flag
 		switch iv, inInstalled := installed[s.env]; {
-		case given && v != "":
+		case isGiven && v != "":
 			// The Hub reads an empty AGENT_HISTORY_BACKUP_AT as no backups.
 			if s.flag == "backup-at" && strings.EqualFold(v, "off") {
 				v = ""
 			}
-		case !given && inInstalled:
+		case !isGiven && inInstalled:
 			v, source = iv, s.env+" in the installed service definition"
 		default:
 			var set bool

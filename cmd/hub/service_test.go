@@ -242,8 +242,8 @@ func TestServiceInstallKeepsHubSettingsAndWritesNothingInvalid(t *testing.T) {
 	if err := install("--public-url="); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := service.InstalledEnv(m.Path()); got["AGENT_HISTORY_PUBLIC_URL"] != "" {
-		t.Fatalf("--public-url= kept %q", got["AGENT_HISTORY_PUBLIC_URL"])
+	if v, ok := mustInstalledEnv(t, m.Path())["AGENT_HISTORY_PUBLIC_URL"]; ok {
+		t.Fatalf("--public-url= kept %q", v)
 	}
 	before, _ := os.ReadFile(m.Path())
 	if err := install("--log-level", "loud"); err == nil {
@@ -252,6 +252,16 @@ func TestServiceInstallKeepsHubSettingsAndWritesNothingInvalid(t *testing.T) {
 	if after, _ := os.ReadFile(m.Path()); !bytes.Equal(before, after) {
 		t.Fatal("an invalid re-install changed the definition")
 	}
+}
+
+// mustInstalledEnv is service.InstalledEnv, failing t on an error.
+func mustInstalledEnv(t *testing.T, path string) map[string]string {
+	t.Helper()
+	env, err := service.InstalledEnv(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return env
 }
 
 // fakeLaunchdManager is a launchd Manager whose commands all succeed with "running".

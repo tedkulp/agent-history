@@ -409,18 +409,9 @@ func unitEnv(b []byte) map[string]string {
 			continue
 		}
 		if rest, quoted := strings.CutPrefix(v, `"`); quoted {
-			var w strings.Builder
-			for i := 0; i < len(rest); i++ {
-				c := rest[i]
-				if c == '\\' && i+1 < len(rest) {
-					i++
-					c = rest[i]
-				} else if c == '"' {
-					break
-				}
-				w.WriteByte(c)
+			if v, ok = unquote(rest); !ok {
+				continue
 			}
-			v = w.String()
 		}
 		if k, val, ok := strings.Cut(strings.ReplaceAll(v, "%%", "%"), "="); ok {
 			env[k] = val
@@ -475,20 +466,7 @@ func unitExec(b []byte) (string, bool) {
 		}
 		var word string
 		if rest, quoted := strings.CutPrefix(v, `"`); quoted {
-			var w strings.Builder
-			for i := 0; i < len(rest); i++ {
-				switch c := rest[i]; {
-				case c == '\\' && i+1 < len(rest):
-					i++
-					w.WriteByte(rest[i])
-				case c == '"':
-					word, ok = w.String(), true
-					i = len(rest)
-				default:
-					w.WriteByte(c)
-				}
-			}
-			if !ok {
+			if word, ok = unquote(rest); !ok {
 				return "", false
 			}
 		} else {
@@ -496,6 +474,24 @@ func unitExec(b []byte) (string, bool) {
 		}
 		word = strings.ReplaceAll(word, "$$", "$")
 		return strings.ReplaceAll(word, "%%", "%"), word != ""
+	}
+	return "", false
+}
+
+// unquote undoes systemdQuote's backslash escapes in rest, which follows
+// an opening double quote, up to the closing one; ok is false without it.
+func unquote(rest string) (s string, ok bool) {
+	var w strings.Builder
+	for i := 0; i < len(rest); i++ {
+		switch c := rest[i]; {
+		case c == '\\' && i+1 < len(rest):
+			i++
+			w.WriteByte(rest[i])
+		case c == '"':
+			return w.String(), true
+		default:
+			w.WriteByte(c)
+		}
 	}
 	return "", false
 }
