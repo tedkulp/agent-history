@@ -64,7 +64,7 @@ homebrew_casks:
     repository:
       owner: tedkulp
       name: homebrew-tap
-      token: '{{ index .Env "HOMEBREW_TOKEN" }}'
+      token: '{{ .Env.HOMEBREW_TOKEN }}'
     homepage: https://github.com/tedkulp/agent-history
     description: Collects coding-agent history from every machine into one searchable Hub
     license: MIT

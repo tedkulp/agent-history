@@ -9,6 +9,12 @@ One version covers the Collector and the Hub together (see
 
 ## [Unreleased]
 
+## [0.14.2] - 2026-12-18
+
+### Fixed
+
+- The Homebrew cask is published: 0.14.1's release stopped before writing it, so `brew install --cask tedkulp/tap/agent-history` found nothing.
+
 ## [0.14.1] - 2026-12-18
 
 ### Added
@@ -207,7 +213,8 @@ One version covers the Collector and the Hub together (see
 - Release pipeline: CI, GoReleaser archives for the Collector and a
   multi-arch Hub image, published from a version tag.
 
-[Unreleased]: https://github.com/tedkulp/agent-history/compare/v0.14.1...HEAD
+[Unreleased]: https://github.com/tedkulp/agent-history/compare/v0.14.2...HEAD
+[0.14.2]: https://github.com/tedkulp/agent-history/compare/v0.14.1...v0.14.2
 [0.14.1]: https://github.com/tedkulp/agent-history/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/tedkulp/agent-history/compare/v0.13.4...v0.14.0
 [0.13.4]: https://github.com/tedkulp/agent-history/compare/v0.13.3...v0.13.4
