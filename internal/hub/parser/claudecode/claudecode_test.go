@@ -312,8 +312,8 @@ func TestParseLineTypes(t *testing.T) {
 		"summary", "custom-title", "ai-title", "file-history-snapshot", "file-history-delta", "last-prompt",
 		"mode", "permission-mode", "queue-operation", "progress", "atis-latch", "bridge-session", "cost-state",
 		"agent-name", "pr-link", "frame-link", "artifact-autoreact-ledger", "artifact-comment-monitor", "continued-in",
-		"api-request", "api-request-shape", "api-request-blob", "tools-used", "data-flow-records", "session-owner", "derived-from",
-		"data-flow-incomplete",
+		"api-request", "api-request-shape", "api-request-blob", "api-request-route", "tools-used", "data-flow-records", "session-owner", "derived-from",
+		"data-flow-incomplete", "call-started",
 		"attachment",
 	}
 	subtypes := []string{"turn_duration", "local_command", "away_summary", "stop_hook_summary", "informational", "api_error", "bridge_status", "agents_killed"}
@@ -361,6 +361,52 @@ func TestParseDataFlowIncomplete(t *testing.T) {
 		{ID: "a1", Role: "assistant", Texts: []string{"one"}},
 	}
 	if got := flatten(res.Messages); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v", got)
+	}
+	if len(res.Warnings) != 0 {
+		t.Errorf("warnings = %+v", res.Warnings)
+	}
+}
+
+func TestParseAPIRequestRoute(t *testing.T) {
+	// claude-code.md §3.1: api-request-route is Raw only, in the shape
+	// Claude Code writes it (no uuid).
+	res := parse(t, jsonl(t,
+		userLine("u1", "", "2026-09-01T10:00:00.000Z", "go"),
+		map[string]any{"type": "api-request-route", "provider": "anthropic", "credential": "login", "sessionId": "s"},
+		asstLine("a1", "u1", "2026-09-01T10:00:01.000Z", "msg_1", text("one"), nil),
+	), nil)
+	want := []flat{
+		{ID: "u1", Role: "user", Texts: []string{"go"}},
+		{ID: "a1", Role: "assistant", Texts: []string{"one"}},
+	}
+	if got := flatten(res.Messages); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v", got)
+	}
+	if len(res.Warnings) != 0 {
+		t.Errorf("warnings = %+v", res.Warnings)
+	}
+}
+
+func TestParseCallStarted(t *testing.T) {
+	// claude-code.md §3.1: call-started repeats an assistant tool_use block and
+	// is Raw only, so it adds no Part, no tool call and no warning, even for a
+	// call with no tool_use block yet.
+	callStarted := func(id string) map[string]any {
+		return map[string]any{
+			"type": "call-started", "sessionId": sess, "timestamp": "2026-09-01T10:00:02.000Z",
+			"toolUseId": id, "name": "Bash", "input": map[string]any{"command": "ls"},
+			"promptUuid": "u1", "lastRowUuid": "a1",
+		}
+	}
+	res := parse(t, jsonl(t,
+		userLine("u1", "", "2026-09-01T10:00:00.000Z", "go"),
+		asstLine("a1", "u1", "2026-09-01T10:00:01.000Z", "msg_1", map[string]any{"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": map[string]any{"command": "ls"}}, nil),
+		callStarted("toolu_1"),
+		callStarted("toolu_2"),
+	), nil)
+	got := flatten(res.Messages)
+	if len(got) != 2 || got[0].ID != "u1" || got[1].ID != "a1" || len(got[1].Texts) != 1 {
 		t.Fatalf("got %+v", got)
 	}
 	if len(res.Warnings) != 0 {
