@@ -34,6 +34,7 @@ import (
 	"github.com/tedkulp/agent-history/internal/hub/store"
 	"github.com/tedkulp/agent-history/internal/hub/web"
 	"github.com/tedkulp/agent-history/internal/hub/worker"
+	"github.com/tedkulp/agent-history/internal/service"
 	"github.com/tedkulp/agent-history/protocol"
 )
 
@@ -45,6 +46,9 @@ commands:
   backup      write one backup now, next to the running Hub
   reparse     --all | --source <source> | --session <id>
               queue Sessions to be parsed again by the running Hub
+  service     install [--exec <path>] [--listen <addr>] [--data <dir>]
+              [--backup-dir <dir>] | uninstall | start | stop | restart | status
+              run the Hub as a launchd or systemd user service
   version     print the version
 `
 
@@ -63,6 +67,8 @@ func main() {
 		err = backupNow(os.Args[2:])
 	case "reparse":
 		err = reparse(os.Args[2:])
+	case "service":
+		err = serviceCmd(os.Args[2:])
 	case "version":
 		fmt.Println(buildinfo.Version)
 	default:
@@ -112,8 +118,8 @@ type side struct{ data, backupDir *string }
 
 func sideFlags(fs *flag.FlagSet) side {
 	return side{
-		data:      fs.String("data", envOr("AGENT_HISTORY_DATA", "/data"), "directory holding hub.db"),
-		backupDir: fs.String("backup-dir", envOr("AGENT_HISTORY_BACKUP_DIR", "/backups"), "backup target directory"),
+		data:      fs.String("data", envOr("AGENT_HISTORY_DATA", config.DefaultDataDir(os.Getenv)), "directory holding hub.db"),
+		backupDir: fs.String("backup-dir", envOr("AGENT_HISTORY_BACKUP_DIR", config.DefaultBackupDir(os.Getenv)), "backup target directory"),
 	}
 }
 
@@ -121,6 +127,17 @@ func sideFlags(fs *flag.FlagSet) side {
 // logs only warnings and prints just its result.
 func (f side) open(ctx context.Context) (*store.Store, error) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	if *f.data == "" || *f.backupDir == "" {
+		return nil, errors.New("--data and --backup-dir must not be empty (with neither XDG_DATA_HOME nor HOME set there is no default)")
+	}
+	// Only serve creates hub.db: a wrong --data or AGENT_HISTORY_DATA here
+	// would otherwise make an empty database next to the real one.
+	db := filepath.Join(*f.data, "hub.db")
+	if _, err := os.Stat(db); errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("no Hub database at %s: point --data or AGENT_HISTORY_DATA at the running Hub's data directory", db)
+	} else if err != nil {
+		return nil, err
+	}
 	return store.OpenWith(ctx, *f.data, parsers, store.Options{BackupDir: *f.backupDir})
 }
 
@@ -221,9 +238,32 @@ func serve(args []string) error {
 	}
 	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	slog.SetDefault(log)
+	// A per-user service restarts into a new binary after an upgrade
+	// (hub.md §4.12). A Hub the service didn't start has nothing to restart
+	// it, so it doesn't check.
+	var checkVersion func(context.Context) (string, error)
+	if home, err := os.UserHomeDir(); err == nil {
+		svcPath := serviceManager(home).Path()
+		warnOutdated(log, svcPath)
+		if os.Getenv(service.ServiceEnv) == "1" {
+			checkVersion = service.VersionCheck(svcPath, log)
+		} else {
+			log.Info("not started by the service, not checking for new versions")
+		}
+	}
+
+	// The default directories are per-user, so keep them private.
+	for _, dir := range []string{cfg.Data, cfg.BackupDir} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	// restart shuts the Hub down the same way as SIGTERM.
+	ctx, restart := context.WithCancel(ctx)
+	defer restart()
 
 	st, err := store.OpenWith(ctx, cfg.Data, parsers, store.Options{BackupDir: cfg.BackupDir})
 	if err != nil {
@@ -248,9 +288,15 @@ func serve(args []string) error {
 	// Live parses tell open Transcript pages to catch up (hub.md §4.5).
 	changes := live.New()
 	bg.Go(func() { worker.New(st, parsers, log).WithLive(changes).Run(bgCtx) })
-	if cfg.BackupAt != nil {
-		sched := &backup.Scheduler{Store: st, Dir: cfg.BackupDir, At: *cfg.BackupAt, Keep: cfg.BackupKeep, Log: log}
-		bg.Go(func() { sched.Run(bgCtx) })
+	// A nil BackupAt turns off the schedule and the catch-up (hub.md §4.8).
+	sched := &backup.Scheduler{Store: st, Dir: cfg.BackupDir, At: cfg.BackupAt, Keep: cfg.BackupKeep, Log: log}
+	bg.Go(func() { sched.Run(bgCtx) })
+	if checkVersion != nil {
+		bg.Go(func() {
+			if watchUpgrade(bgCtx, log, checkVersion, buildinfo.Version, upgradeCheckInterval, upgradeCheckTimeout) {
+				restart()
+			}
+		})
 	}
 
 	mux := http.NewServeMux()

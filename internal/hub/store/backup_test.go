@@ -282,3 +282,18 @@ func TestCheckpointTruncatesWAL(t *testing.T) {
 		t.Fatalf("WAL is %d bytes after checkpoint", fi.Size())
 	}
 }
+
+func TestBackupCreatesAPrivateDirectory(t *testing.T) {
+	s := openTest(t)
+	dir := filepath.Join(t.TempDir(), "backups")
+	if err := s.Backup(context.Background(), filepath.Join(dir, "hub.db")); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := fi.Mode().Perm(); perm&0o077 != 0 {
+		t.Fatalf("backup directory mode %o, want no group or other access", perm)
+	}
+}

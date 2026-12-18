@@ -17,7 +17,7 @@ func (s *Store) Backup(ctx context.Context, dst string) error {
 }
 
 func vacuumInto(ctx context.Context, db *sql.DB, dst string) error {
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		return err
 	}
 	tmp := dst + ".tmp"

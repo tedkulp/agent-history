@@ -1,4 +1,4 @@
-# A human-pushed vX.Y.Z (or vX.Y.Z-rc.N) tag publishes the Collector archives
+# A human-pushed vX.Y.Z (or vX.Y.Z-rc.N) tag publishes the archives (Collector + Hub)
 # and the Hub image in lockstep (README.md §5).
 name: release
 

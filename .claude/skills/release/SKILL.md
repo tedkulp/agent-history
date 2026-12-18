@@ -5,7 +5,7 @@ description: Use when releasing a new version of agent-history (final or rc): cu
 
 # agent-history release
 
-One `vX.Y.Z` tag releases the Collector archives and the Hub image together. Pushing the tag runs `.github/workflows/release.yml`, which fails before publishing if the tag's `CHANGELOG.md` section is missing or `protocol.MinCollectorVersion` is above the tag, then runs GoReleaser with that section as the GitHub Release notes. Your job is to get the repo into a state where that run succeeds, then tag. `docs/releasing.md` is the reference for everything around it (first-release setup, `just snapshot`).
+One `vX.Y.Z` tag releases the archives (each holds the Collector and Hub binaries) and the Hub image together. Pushing the tag runs `.github/workflows/release.yml`, which fails before publishing if the tag's `CHANGELOG.md` section is missing or `protocol.MinCollectorVersion` is above the tag, then runs GoReleaser with that section as the GitHub Release notes. Your job is to get the repo into a state where that run succeeds, then tag. `docs/releasing.md` is the reference for everything around it (first-release setup, `just snapshot`).
 
 ## 1. Check the starting point
 
@@ -80,7 +80,7 @@ gh run watch <run id> --exit-status
 gh release view vX.Y.Z
 ```
 
-Done when the run is green and the GitHub Release shows the CHANGELOG section as its notes, the four Collector archives, and checksums. The Hub image is `ghcr.io/tedkulp/agent-history-hub:vX.Y.Z` (plus `vX.Y` and `latest` for a final release).
+Done when the run is green and the GitHub Release shows the CHANGELOG section as its notes, the four archives (each holding `agent-history` and `agent-history-hub`), and checksums. The Hub image is `ghcr.io/tedkulp/agent-history-hub:vX.Y.Z` (plus `vX.Y` and `latest` for a final release).
 
 If the run fails, report the failing step and its log (`gh run view <run id> --log-failed`), and stop.
 - Failed before the GoReleaser step: nothing was published. Fix on `main`, then, once the user approves, move the tag with `git tag -f vX.Y.Z && git push -f origin vX.Y.Z`.

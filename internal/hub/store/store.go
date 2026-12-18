@@ -69,7 +69,7 @@ func Open(ctx context.Context, dataDir string, parsers parser.Registry) (*Store,
 // migrations. parsers maps Record keys to Sessions on ingest; a Source with
 // no parser leaves its records unattached.
 func OpenWith(ctx context.Context, dataDir string, parsers parser.Registry, opts Options) (*Store, error) {
-	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, err
 	}
 	path := filepath.Join(dataDir, "hub.db")

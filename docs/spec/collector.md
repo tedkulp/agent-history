@@ -26,7 +26,7 @@ Source: [Collector design: discovery, config and lifecycle](https://github.com/t
 
 ### 2.1 Binary and install
 
-- The Collector binary is **`agent-history`**. The Hub's entrypoint is a separate binary, `agent-history-hub`, shipped only in the Hub image.
+- The Collector binary is **`agent-history`**. The Hub's entrypoint is a separate binary, `agent-history-hub`, shipped in the Hub image and in the same release archive as the Collector ([ADR 0002](../adr/0002-hub-ships-in-collector-archive.md)).
 - Both live in one Go module and share the `protocol` package (see `protocol.md` §2.1).
 - The default install is manual: download `agent-history_<os>_<arch>.tar.gz` from the latest GitHub Release with `curl -L`, extract it, and `install -m 755 agent-history ~/.local/bin/` (any directory on `PATH` works). Then `agent-history init --hub <url>`.
   - On macOS, a browser download is quarantined and Gatekeeper refuses the unsigned binary. `curl` avoids that; otherwise `xattr -d com.apple.quarantine agent-history`.
@@ -36,7 +36,7 @@ Source: [Collector design: discovery, config and lifecycle](https://github.com/t
   mise use -g github:tedkulp/agent-history
   ```
 
-  mise picks the right archive from the GitHub Release (`agent-history_<os>_<arch>.tar.gz`) with no `asset_pattern`, and verifies the build attestation.
+  mise picks the right archive from the GitHub Release (`agent-history_<os>_<arch>.tar.gz`) with no `asset_pattern`, and verifies the build attestation. It makes a shim for each executable in the archive, so this installs `agent-history-hub` too.
 - Supported platforms: `darwin` and `linux`, each on `amd64` and `arm64`. The binary is static (`CGO_ENABLED=0`), so one Linux build serves both glibc and musl. opencode's database is read with `modernc.org/sqlite`, so no CGO is needed.
 
 Source: [Installing the Collector via mise and running it as a user service](https://github.com/tedkulp/agent-history/issues/6), [Release pipeline](https://github.com/tedkulp/agent-history/issues/17), [Collector design](https://github.com/tedkulp/agent-history/issues/11), [Collector: install and upgrade without mise](https://github.com/tedkulp/agent-history/issues/50)
@@ -375,7 +375,7 @@ Source: [Source format drift](https://github.com/tedkulp/agent-history/issues/16
 
 ### 4.8 Service definitions
 
-The Collector writes its own service definition with a small built-in template. It does **not** use `kardianos/service`, which always takes the path from `os.Executable()`. Under mise that is a versioned install path (the shim is a symlink to the `mise` binary, which execs the real one), and an upgrade breaks it. So the Collector checks for the shim first (below).
+The Collector writes its own service definition with a small built-in template. The template and the commands that control the service live in `internal/service`, shared with the Hub's service (`hub.md` §2.7) and parameterized by program: label, unit name, binary name for the mise shim, template-version marker, description and arguments. It does **not** use `kardianos/service`, which always takes the path from `os.Executable()`. Under mise that is a versioned install path (the shim is a symlink to the `mise` binary, which execs the real one), and an upgrade breaks it. So the Collector checks for the shim first (below).
 
 **The service runs a stable path**, never a versioned mise install path. `init` and `service install` pick it in this order:
 
@@ -484,9 +484,9 @@ Source: [Collector → Hub ingestion protocol](https://github.com/tedkulp/agent-
 ### 4.12 Release (Collector side)
 
 - One lockstep `vX.Y.Z` tag, pushed by a human, releases both the Collector and the Hub. Pre-release tags (`vX.Y.Z-rc.N`) are marked prerelease on GitHub.
-- GoReleaser builds `agent-history_<os>_<arch>.tar.gz` for the four platforms, plus `checksums.txt`, and injects the version through ldflags. The GitHub Release holds only Collector archives, so mise's `github:` backend finds exactly one match per platform.
+- GoReleaser builds `agent-history_<os>_<arch>.tar.gz` for the four platforms, plus `checksums.txt`, and injects the version through ldflags. Each archive holds both `agent-history` and `agent-history-hub`, executable and side by side ([ADR 0002](../adr/0002-hub-ships-in-collector-archive.md)). It is the only archive per platform, so mise's `github:` backend finds exactly one match.
 - Archives get GitHub artifact attestations (`actions/attest-build-provenance`). No cosign, no SBOM in v1.
-- CI on PRs and `main`: `go vet`, `go test ./...`, `goreleaser check`, `goreleaser release --snapshot`.
+- CI on PRs and `main`: `go vet`, `go test ./...`, `goreleaser check`, `goreleaser release --snapshot`, then a check that each of the four archives holds both executables.
 - The Hub image and the minimum Collector version are covered in [`hub.md`](hub.md) and [`protocol.md`](protocol.md) §4.6. Release-wide rules are in [`README.md`](README.md).
 
 Source: [Release pipeline](https://github.com/tedkulp/agent-history/issues/17)
