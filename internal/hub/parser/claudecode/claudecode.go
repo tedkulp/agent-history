@@ -20,7 +20,7 @@ import (
 
 // version is the parser_version. Bump it whenever output changes for
 // existing data (hub.md §4.5).
-const version = 19
+const version = 20
 
 const (
 	layout     = "jsonl"
@@ -126,6 +126,7 @@ var rawOnly = map[string]bool{
 	"artifact-autoreact-ledger": true, "artifact-comment-monitor": true, "continued-in": true,
 	"api-request": true, "api-request-shape": true, "api-request-blob": true, "tools-used": true,
 	"data-flow-records": true, "session-owner": true, "derived-from": true, "data-flow-incomplete": true,
+	"call-started": true,
 }
 
 // rawOnlySystem are the system subtypes kept in the Raw record only.
