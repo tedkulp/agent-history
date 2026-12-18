@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	iofs "io/fs"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -27,24 +28,43 @@ const serviceUsage = "usage: agent-history-hub service install [--exec <path>] [
 // definition. There is no config file: install again to change them.
 type installFlags struct {
 	exe, listen, data, backupDir string
+	// cleared holds the flags given with an empty value, by name. They
+	// reset their setting to its default instead of keeping the installed
+	// one.
+	cleared map[string]bool
 }
 
 // serviceDefinition is the definition `service install` writes, running exe.
-func serviceDefinition(getenv func(string) string, home, exe string, f installFlags) (service.Definition, error) {
-	listen := f.listen
+// installed is the environment of the definition already installed, nil
+// when there is none. Each setting comes from its flag, else, unless the
+// flag was given empty, from installed, else from its default.
+func serviceDefinition(getenv func(string) string, home, exe string, f installFlags, installed map[string]string) (service.Definition, error) {
+	// setting is the flag's value, else the installed one unless the flag
+	// was given empty. from names where it came from, for errors.
+	setting := func(flag, v, k string) (val, from string) {
+		if v != "" || f.cleared[flag] {
+			return v, "--" + flag
+		}
+		return installed[k], "installed " + k
+	}
+	listen, from := setting("listen", f.listen, "AGENT_HISTORY_LISTEN")
 	if listen == "" {
 		listen = serviceListen
 	}
 	if _, err := config.HealthURL(listen); err != nil {
-		return service.Definition{}, fmt.Errorf("--listen: %w", err)
+		return service.Definition{}, fmt.Errorf("%s: %w", from, err)
 	}
 	env := service.Hub.DefinitionEnv(getenv)
 	env["AGENT_HISTORY_LISTEN"] = listen
-	for k, dir := range map[string]string{"AGENT_HISTORY_DATA": f.data, "AGENT_HISTORY_BACKUP_DIR": f.backupDir} {
-		// Without the flag, the shell's variable, so the service uses the
-		// same database as `backup` and `reparse` run from this shell.
+	for _, s := range []struct{ flag, v, k string }{
+		{"data", f.data, "AGENT_HISTORY_DATA"},
+		{"backup-dir", f.backupDir, "AGENT_HISTORY_BACKUP_DIR"},
+	} {
+		dir, _ := setting(s.flag, s.v, s.k)
+		// Else the shell's variable, so the service uses the same
+		// database as `backup` and `reparse` run from this shell.
 		if dir == "" {
-			dir = getenv(k)
+			dir = getenv(s.k)
 		}
 		if dir == "" {
 			continue
@@ -54,7 +74,7 @@ func serviceDefinition(getenv func(string) string, home, exe string, f installFl
 		if err != nil {
 			return service.Definition{}, err
 		}
-		env[k] = abs
+		env[s.k] = abs
 	}
 	return service.Definition{
 		Exec:    exe,
@@ -134,26 +154,50 @@ func serviceCmd(args []string) error {
 	}
 }
 
+// installedEnv is the environment of the definition installed at path, nil
+// when there is none. A definition that can't be read is an error, so its
+// settings are never silently replaced by defaults.
+func installedEnv(path string) (map[string]string, error) {
+	env, err := service.InstalledEnv(path)
+	if errors.Is(err, iofs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading the installed service definition: %w", err)
+	}
+	return env, nil
+}
+
 // serviceInstall writes the definition, (re)starts the service and, on
 // Linux, keeps it running after logout.
 func serviceInstall(ctx context.Context, m *service.Manager, home string, args []string) error {
 	fs := flag.NewFlagSet("service install", flag.ContinueOnError)
 	var f installFlags
 	fs.StringVar(&f.exe, "exec", "", "path the service runs (default: the mise shim if installed, else this binary)")
-	fs.StringVar(&f.listen, "listen", serviceListen, "listen address written into the service")
-	fs.StringVar(&f.data, "data", "", "directory holding hub.db (default: $AGENT_HISTORY_DATA, else the Hub's default)")
-	fs.StringVar(&f.backupDir, "backup-dir", "", "backup target directory (default: $AGENT_HISTORY_BACKUP_DIR, else the Hub's default)")
+	fs.StringVar(&f.listen, "listen", "", "listen address written into the service (default: the installed one, else "+serviceListen+"; empty: "+serviceListen+")")
+	fs.StringVar(&f.data, "data", "", "directory holding hub.db (default: the installed one, else $AGENT_HISTORY_DATA, else the Hub's default; empty: skip the installed one)")
+	fs.StringVar(&f.backupDir, "backup-dir", "", "backup target directory (default: the installed one, else $AGENT_HISTORY_BACKUP_DIR, else the Hub's default; empty: skip the installed one)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {
 		return fmt.Errorf("service install: unexpected argument %q", fs.Arg(0))
 	}
+	f.cleared = map[string]bool{}
+	fs.Visit(func(fl *flag.Flag) {
+		if fl.Value.String() == "" {
+			f.cleared[fl.Name] = true
+		}
+	})
+	installed, err := installedEnv(m.Path())
+	if err != nil {
+		return err
+	}
 	exe, err := service.Hub.ResolveExec(os.Getenv, home, f.exe)
 	if err != nil {
 		return err
 	}
-	d, err := serviceDefinition(os.Getenv, home, exe, f)
+	d, err := serviceDefinition(os.Getenv, home, exe, f, installed)
 	if err != nil {
 		return err
 	}

@@ -158,12 +158,12 @@ It prints `installed and started <definition path>, listening on 127.0.0.1:7878`
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--listen <addr>` | `127.0.0.1:7878` | Listen address. The default is loopback only; see [Listening on the network](#listening-on-the-network) before changing it. |
-| `--data <dir>` | `$AGENT_HISTORY_DATA` if set in your shell, else `$XDG_DATA_HOME/agent-history/hub`, else `~/.local/share/agent-history/hub` | Directory holding `hub.db` |
-| `--backup-dir <dir>` | `$AGENT_HISTORY_BACKUP_DIR` if set in your shell, else `backups` under the default data directory | Backup target |
+| `--listen <addr>` | The installed value, else `127.0.0.1:7878` | Listen address. `127.0.0.1:7878` is loopback only; see [Listening on the network](#listening-on-the-network) before changing it. |
+| `--data <dir>` | The installed value, else `$AGENT_HISTORY_DATA` if set in your shell, else `$XDG_DATA_HOME/agent-history/hub`, else `~/.local/share/agent-history/hub` | Directory holding `hub.db` |
+| `--backup-dir <dir>` | The installed value, else `$AGENT_HISTORY_BACKUP_DIR` if set in your shell, else `backups` under the default data directory | Backup target |
 | `--exec <path>` | The mise shim `$MISE_DATA_DIR/shims/agent-history-hub` if it exists, else the binary you ran | The path the service runs. Without `--exec`, `install` refuses to use a versioned mise install path, because the next `mise upgrade` would remove it. |
 
-`--data` and `--backup-dir`, or the variables they default to, are made absolute. The settings are written into the service definition; there is no config file. To change one, run `service install` again with every flag you want: it rewrites the definition and restarts the service, and a flag you leave out goes back to its default. The other settings in [Configuration](#configuration) keep their defaults under the service. The daily backup runs at `03:00` in the Machine's own time zone.
+`--data` and `--backup-dir`, or the variables they default to, are made absolute. The settings are written into the service definition; there is no config file. To change one, run `service install` again with just that flag: it rewrites the definition and restarts the service, and a flag you leave out keeps the value already installed, even over your shell's variable. To reset a setting to its default instead, pass the flag empty, as in `--listen=""`, `--data=""` or `--backup-dir=""`: the default is then what a first install would use. If the installed definition can't be read, `install` stops with an error naming it and changes nothing. The other settings in [Configuration](#configuration) keep their defaults under the service. The daily backup runs at `03:00` in the Machine's own time zone.
 
 `install` picks the mise shim when it exists, so after moving from mise to a manual install, remove the shim (`mise uninstall github:tedkulp/agent-history`) or pass `--exec`, then run `service install` again.
 
@@ -172,7 +172,7 @@ The other service commands:
 | Command | Does |
 |---|---|
 | `agent-history-hub service start` / `stop` / `restart` | Start, stop or restart the service. `stop` shuts the Hub down cleanly, as in [Stopping](#stopping). |
-| `agent-history-hub service status` | The service manager's report. It adds "service definition outdated, run `agent-history-hub service install`" when a newer binary has a newer template; run `service install` again, with your flags, to rewrite it. |
+| `agent-history-hub service status` | The service manager's report. It adds "service definition outdated, run `agent-history-hub service install`" when a newer binary has a newer template; run `service install` again to rewrite it, which keeps your settings. |
 | `agent-history-hub service uninstall` | Stops the service and removes its definition. The database and backups stay. |
 
 ### Paths, listen address and logs
@@ -247,4 +247,4 @@ History stays on the Machine:
 
 ### Listening on the network
 
-`agent-history-hub service install --listen 0.0.0.0:7878` makes the Hub reachable from other machines, for example so Collectors elsewhere can ship to it. The Hub has no authentication: anyone who can reach that port can read every Transcript, in the Web UI and through `/mcp`, and can register a Machine and upload to it. History then no longer stays on the Machine. Do it only on a network you trust, such as a VPN, and see [TLS](#tls). To go back to loopback, run `service install` again without `--listen`.
+`agent-history-hub service install --listen 0.0.0.0:7878` makes the Hub reachable from other machines, for example so Collectors elsewhere can ship to it. The Hub has no authentication: anyone who can reach that port can read every Transcript, in the Web UI and through `/mcp`, and can register a Machine and upload to it. History then no longer stays on the Machine. Do it only on a network you trust, such as a VPN, and see [TLS](#tls). To go back to loopback, run `service install --listen=""`.
