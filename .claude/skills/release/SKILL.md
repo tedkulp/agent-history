@@ -80,7 +80,7 @@ gh run watch <run id> --exit-status
 gh release view vX.Y.Z
 ```
 
-Done when the run is green and the GitHub Release shows the CHANGELOG section as its notes, the four archives (each holding `agent-history` and `agent-history-hub`), and checksums. The Hub image is `ghcr.io/tedkulp/agent-history-hub:vX.Y.Z` (plus `vX.Y` and `latest` for a final release).
+Done when the run is green and the GitHub Release shows the CHANGELOG section as its notes, the four archives (each holding `agent-history` and `agent-history-hub`), and checksums. The Hub image is `ghcr.io/tedkulp/agent-history-hub:vX.Y.Z` (plus `vX.Y` and `latest` for a final release). For a final release, `gh api repos/tedkulp/homebrew-tap/contents/Casks/agent-history.rb --jq .content | base64 -d | grep version` shows the new version.
 
 If the run fails, report the failing step and its log (`gh run view <run id> --log-failed`), and stop.
 - Failed before the GoReleaser step: nothing was published. Fix on `main`, then, once the user approves, move the tag with `git tag -f vX.Y.Z && git push -f origin vX.Y.Z`.

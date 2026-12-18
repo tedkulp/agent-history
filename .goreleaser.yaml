@@ -32,7 +32,8 @@ builds:
 # One archive per platform holds both binaries: see
 # docs/adr/0002-hub-ships-in-collector-archive.md.
 archives:
-  - ids: [collector, hub]
+  - id: default
+    ids: [collector, hub]
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
 
@@ -53,6 +54,31 @@ dockers_v2:
       org.opencontainers.image.source: https://github.com/tedkulp/agent-history
       org.opencontainers.image.version: "{{ .Version }}"
       org.opencontainers.image.revision: "{{ .FullCommit }}"
+
+# The cask in tedkulp/homebrew-tap installs both binaries. An rc tag leaves
+# it alone (skip_upload: auto). Pushing needs HOMEBREW_TOKEN, a token that
+# can write to tedkulp/homebrew-tap; a snapshot pushes nothing.
+homebrew_casks:
+  - name: agent-history
+    ids: [default]
+    repository:
+      owner: tedkulp
+      name: homebrew-tap
+      token: '{{ index .Env "HOMEBREW_TOKEN" }}'
+    homepage: https://github.com/tedkulp/agent-history
+    description: Collects coding-agent history from every machine into one searchable Hub
+    license: MIT
+    binaries: [agent-history, agent-history-hub]
+    skip_upload: auto
+    # The binaries are not signed or notarized, so strip the quarantine
+    # attribute Gatekeeper adds to downloaded artifacts. Homebrew deprecated
+    # `postflight` (what hooks.post.install emits) for `postflight_steps`.
+    custom_block: |
+      postflight_steps do
+        on_macos do
+          run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ "{{" }}staged_path{{ "}}" }}/agent-history", "{{ "{{" }}staged_path{{ "}}" }}/agent-history-hub"]
+        end
+      end
 
 # Release notes come from CHANGELOG.md (--release-notes in release.yml).
 # The changelog pipe must stay enabled: it is what reads that file, and

@@ -67,7 +67,7 @@ func parseInstallFlags(args []string) (installFlags, error) {
 		fmt.Fprint(set.Output(), installHelp)
 		set.PrintDefaults()
 	}
-	set.StringVar(&f.exe, "exec", "", "`path` the service runs (default: the mise shim if installed, else this binary)")
+	set.StringVar(&f.exe, "exec", "", "`path` the service runs (default: the mise shim or Homebrew link if installed, else this binary)")
 	set.StringVar(&f.listen, "listen", "", "listen `address` (no shell variable; default "+serviceListen+")")
 	set.StringVar(&f.data, "data", "", "`directory` holding hub.db ($AGENT_HISTORY_DATA)")
 	set.StringVar(&f.backupDir, "backup-dir", "", "backup target `directory` ($AGENT_HISTORY_BACKUP_DIR)")

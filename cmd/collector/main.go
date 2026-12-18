@@ -555,7 +555,7 @@ func serviceCmd(args []string) error {
 // execFlag defines --exec on fs, plus --shim, its old name, kept working for
 // one release. It replaces fs.Usage with one that leaves --shim out.
 func execFlag(fs *flag.FlagSet) *string {
-	exe := fs.String("exec", "", "path the service runs (default: the mise shim if installed, else this binary)")
+	exe := fs.String("exec", "", "path the service runs (default: the mise shim or Homebrew link if installed, else this binary)")
 	fs.StringVar(exe, "shim", "", "")
 	fs.Usage = func() {
 		shown := flag.NewFlagSet(fs.Name(), flag.ContinueOnError)

@@ -377,13 +377,13 @@ Source: [Source format drift](https://github.com/tedkulp/agent-history/issues/16
 
 The Collector writes its own service definition with a small built-in template. The template and the commands that control the service live in `internal/service`, shared with the Hub's service (`hub.md` §2.7) and parameterized by program: label, unit name, binary name for the mise shim, template-version marker, description and arguments. It does **not** use `kardianos/service`, which always takes the path from `os.Executable()`. Under mise that is a versioned install path (the shim is a symlink to the `mise` binary, which execs the real one), and an upgrade breaks it. So the Collector checks for the shim first (below).
 
-**The service runs a stable path**, never a versioned mise install path. `init` and `service install` pick it in this order:
+**The service runs a stable path**, never a versioned mise or Homebrew install path. `init` and `service install` pick it in this order:
 
 1. `--exec <path>`, when given. `--shim <path>` is a hidden alias for one release.
 2. The mise shim, when it exists: `$MISE_DATA_DIR/shims/agent-history`, defaulting to `~/.local/share/mise/shims/agent-history`. The shim must come first: under mise, the running binary's own path is a versioned install directory that `mise upgrade` removes.
-3. The running binary's own path (`os.Executable()`), e.g. `~/.local/bin/agent-history` for a manual install. If that path is inside mise's installs directory (`$MISE_DATA_DIR/installs`), install fails with an error naming `--exec`, rather than writing a service that breaks on upgrade.
+3. The running binary's own path (`os.Executable()`), e.g. `~/.local/bin/agent-history` for a manual install. If that path is inside mise's installs directory (`$MISE_DATA_DIR/installs`), install fails with an error naming `--exec`, rather than writing a service that breaks on upgrade. If that path, with symlinks resolved, is a Homebrew cask binary, `<prefix>/Caskroom/agent-history/<version>/agent-history`, the service runs the cask's link `<prefix>/bin/agent-history` instead, since `brew upgrade` removes the versioned directory; when that link is missing, install fails with an error naming `--exec`.
 
-Either way the path stays put across an upgrade (the user replaces the file, or mise repoints the shim), so the definition never needs rewriting for one.
+Either way the path stays put across an upgrade (the user replaces the file, mise repoints the shim, or Homebrew repoints the link), so the definition never needs rewriting for one.
 
 Each definition carries a **template version** (an integer in the binary, starting at `1`). It's written as a comment on macOS and as an `X-` key on Linux.
 

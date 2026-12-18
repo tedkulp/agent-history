@@ -9,6 +9,10 @@ One version covers the Collector and the Hub together (see
 
 ## [Unreleased]
 
+### Added
+
+- A Homebrew cask installs both binaries: `brew install --cask tedkulp/tap/agent-history`. `init` and `service install` point the service at Homebrew's `bin/` link, so `brew upgrade` doesn't break it.
+
 ## [0.14.0] - 2026-12-18
 
 ### Added

@@ -48,6 +48,15 @@ Collector floor check. Nothing else is published.
 - `go run ./internal/release/notes v0.2.0` prints the release notes, or
   fails if the changelog section is missing.
 
+## Homebrew
+
+Each final release also writes `Casks/agent-history.rb` to
+[tedkulp/homebrew-tap](https://github.com/tedkulp/homebrew-tap); an rc tag
+leaves the cask alone. The push uses the `HOMEBREW_TOKEN` repository secret,
+a token that can write to `tedkulp/homebrew-tap`. Without it, the release
+run fails at the cask step and no cask is written; check `gh release view`
+for what was already published.
+
 ## First release only
 
 - The first push to `ghcr.io/tedkulp/agent-history-hub` creates the package

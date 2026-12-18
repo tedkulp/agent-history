@@ -125,9 +125,17 @@ On macOS and Linux, the Hub also runs without Docker, as a per-user service: a l
 
 ### Install
 
-`agent-history-hub` ships in the same release archive as the Collector, `agent-history_<os>_<arch>.tar.gz`, for macOS and Linux on `amd64` and `arm64`. Install it one of two ways.
+`agent-history-hub` ships in the same release archive as the Collector, `agent-history_<os>_<arch>.tar.gz`, for macOS and Linux on `amd64` and `arm64`. Install it one of three ways.
 
-Download the archive and install both binaries into a directory on your `PATH`:
+With [Homebrew](https://brew.sh), from the `tedkulp/tap` tap:
+
+```sh
+brew install --cask tedkulp/tap/agent-history
+```
+
+The cask installs both binaries and clears the macOS quarantine flag on them.
+
+Or download the archive yourself:
 
 ```sh
 os=$(uname -s | tr '[:upper:]' '[:lower:]')
@@ -166,7 +174,7 @@ It prints `installed and started <definition path>, listening on 127.0.0.1:7878`
 | `--log-level <level>` | The installed value, else `$AGENT_HISTORY_LOG_LEVEL` if set in your shell, else `info` | `debug`, `info`, `warn` or `error` |
 | `--public-url <url>` | The installed value, else `$AGENT_HISTORY_PUBLIC_URL` if set in your shell, else unset | Base URL for the links the MCP endpoint returns |
 | `--min-collector-version <version>` | The installed value, else `$AGENT_HISTORY_MIN_COLLECTOR_VERSION` if set in your shell, else unset | Raises the minimum Collector version the Hub accepts |
-| `--exec <path>` | The mise shim `$MISE_DATA_DIR/shims/agent-history-hub` if it exists, else the binary you ran | The path the service runs. Without `--exec`, `install` refuses to use a versioned mise install path, because the next `mise upgrade` would remove it. |
+| `--exec <path>` | The mise shim `$MISE_DATA_DIR/shims/agent-history-hub` if it exists, else Homebrew's `bin/agent-history-hub` link when you ran the cask's binary, else the binary you ran | The path the service runs. Without `--exec`, `install` refuses to use a versioned mise install path, because the next `mise upgrade` would remove it. |
 
 `--data` and `--backup-dir`, or the variables they default to, are made absolute. The settings are written into the service definition; there is no config file. To change one, run `service install` again with just that flag: it rewrites the definition and restarts the service, and a flag you leave out keeps the value already installed, even over your shell's variable. To reset a setting to its default instead, pass the flag empty, as in `--listen=""`, `--data=""` or `--backup-dir=""`: the default is then what a first install would use. If the installed definition can't be read, `install` stops with an error naming it and changes nothing. The last five flags set the matching settings in [Configuration](#configuration) and work the same way, except that your shell's variable counts when it is set at all, even empty, and that it applies only when nothing is installed or the flag is given empty, as in `--public-url=""`. `--backup-at off` writes an empty `AGENT_HISTORY_BACKUP_AT`, so backups stay off across re-installs until you pass another time. `install` checks every value, whether from a flag, the installed definition or your shell, as `serve` does, and writes nothing if one is invalid. The daily backup runs in the Machine's own time zone.
 
@@ -212,7 +220,7 @@ A laptop that is asleep at `03:00` still gets its daily backup: the Hub writes t
 
 ### Upgrades
 
-Upgrade both binaries the way you installed them: download the new archive and `install -m 755 agent-history agent-history-hub ~/.local/bin/` (or `mv` them into place), or run `mise upgrade`. Never `cp` over a binary: Linux refuses to overwrite a running one ("text file busy"), and on macOS an in-place overwrite can break it.
+Upgrade both binaries the way you installed them: `brew upgrade agent-history`, `mise upgrade`, or download the new archive and `install -m 755 agent-history agent-history-hub ~/.local/bin/` (or `mv` them into place). Never `cp` over a binary: Linux refuses to overwrite a running one ("text file busy"), and on macOS an in-place overwrite can break it.
 
 You don't restart anything. Every 5 minutes the Hub runs `<path> version` on the path its service runs. When the version differs from its own, it logs `new version X found, restarting`, shuts down as on `service stop`, and launchd or systemd starts the new binary. An upgrade that changes the schema writes `pre-migrate-<n>.db` before it migrates. The Collector restarts onto its new binary within one rescan. To restart the Hub at once, run `agent-history-hub service restart`.
 

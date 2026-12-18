@@ -45,6 +45,8 @@ jobs:
           args: release --clean --release-notes ${{ runner.temp }}/notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Writes the cask to tedkulp/homebrew-tap (.goreleaser.yaml).
+          HOMEBREW_TOKEN: ${{ secrets.HOMEBREW_TOKEN }}
       - uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/*.tar.gz

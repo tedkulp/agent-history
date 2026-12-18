@@ -353,6 +353,31 @@ func TestDefaultExec(t *testing.T) {
 		t.Fatal("versioned path under a symlinked MISE_DATA_DIR: want an error")
 	}
 
+	// Run from a Homebrew cask (bin/ links resolved, as on Linux): the link.
+	prefix := filepath.Join(home, "homebrew")
+	caskBin := filepath.Join(prefix, "Caskroom", "agent-history", "0.15.0", "agent-history")
+	if _, err := Collector.DefaultExec(getenv, home, caskBin); err == nil || !strings.Contains(err.Error(), "--exec") {
+		t.Fatalf("cask path without a link: %v, want an error naming --exec", err)
+	}
+	os.MkdirAll(filepath.Dir(caskBin), 0o755)
+	os.WriteFile(caskBin, nil, 0o755)
+	link := filepath.Join(prefix, "bin", "agent-history")
+	os.MkdirAll(filepath.Dir(link), 0o755)
+	os.Symlink(caskBin, link)
+	if got, err := Collector.DefaultExec(getenv, home, caskBin); err != nil || got != link {
+		t.Fatalf("cask path: %q, %v; want %q", got, err, link)
+	}
+	if got, err := Collector.DefaultExec(getenv, home, link); err != nil || got != link {
+		t.Fatalf("cask link: %q, %v; want %q", got, err, link)
+	}
+	hubBin := filepath.Join(prefix, "Caskroom", "agent-history", "0.15.0", "agent-history-hub")
+	hubLink := filepath.Join(prefix, "bin", "agent-history-hub")
+	os.WriteFile(hubBin, nil, 0o755)
+	os.Symlink(hubBin, hubLink)
+	if got, err := Hub.DefaultExec(getenv, home, hubBin); err != nil || got != hubLink {
+		t.Fatalf("hub cask path: %q, %v; want %q", got, err, hubLink)
+	}
+
 	// A shim present wins over the binary's own path.
 	shim := Collector.ShimPath(getenv, home)
 	os.MkdirAll(filepath.Dir(shim), 0o755)

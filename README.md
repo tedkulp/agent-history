@@ -51,23 +51,96 @@ Supported today: **Claude Code**, **Codex**, **oh-my-pi**, **opencode** and **He
 > front of it. Its [MCP endpoint](#mcp-endpoint) at `/mcp` hands your whole
 > history, from every machine, to any agent that can reach the Hub.
 
+## Install
+
+Each release has one archive per platform, holding both programs:
+`agent-history` (the Collector) and `agent-history-hub` (the Hub), for
+macOS and Linux on `amd64` and `arm64`. Install it on every Machine you use,
+whichever way you like.
+
+**[Homebrew](https://brew.sh)**:
+
+```sh
+brew install --cask tedkulp/tap/agent-history
+```
+
+**[mise](https://mise.jdx.dev)**:
+
+```sh
+mise use -g github:tedkulp/agent-history
+```
+
+**Download**:
+
+```sh
+os=$(uname -s | tr '[:upper:]' '[:lower:]')
+arch=$(uname -m); case $arch in x86_64) arch=amd64;; aarch64) arch=arm64;; esac
+curl -fsSL "https://github.com/tedkulp/agent-history/releases/latest/download/agent-history_${os}_${arch}.tar.gz" | tar -xz agent-history agent-history-hub
+mkdir -p ~/.local/bin && install -m 755 agent-history agent-history-hub ~/.local/bin/
+```
+
+On macOS, download with `curl` as above rather than a browser: a browser
+download is quarantined, and Gatekeeper refuses to run the unsigned binary.
+If you did use a browser, clear it with
+`xattr -d com.apple.quarantine agent-history agent-history-hub`. The
+Homebrew cask clears it for you.
+
+### Upgrade
+
+Upgrade the way you installed: `brew upgrade agent-history`,
+`mise upgrade`, or download the new archive the same way. For a download,
+replace the files with `install -m 755` (or `mv`), never `cp` over them:
+Linux refuses to overwrite a running binary ("text file busy"), and on
+macOS an in-place overwrite can break it.
+
+You don't restart anything. A running Collector or Hub service notices its
+new binary and restarts itself onto it. Upgrade the Hub before the
+Collectors.
+
+The services run a path that survives upgrades: the mise shim when it
+exists, else Homebrew's `bin/` link, else the binary you ran. So after
+switching from one install method to another, remove the old one (for
+mise, `mise uninstall github:tedkulp/agent-history`), then run
+`agent-history init` and `agent-history-hub service install` again.
+`--exec <path>` picks another path.
+
 ## Run the Hub
 
-The Hub is a Docker image, `ghcr.io/tedkulp/agent-history-hub`, for
-`linux/amd64` and `linux/arm64`. Run it with Docker Compose or plain
-Docker. Both keep the database in `./data` and daily backups in
-`./backups`.
+Run one Hub, on the Machine you want all your history to land on. Either:
 
-Or run it without Docker, on macOS or Linux: `agent-history-hub` ships in
-the same release archive as the Collector (and `mise use -g
-github:tedkulp/agent-history` installs it too), and
-`agent-history-hub service install` runs it as a launchd or systemd user
-service on `127.0.0.1:7878`. See
-[Running the Hub as a service](docs/hub-deploy.md#running-the-hub-as-a-service-no-docker),
-and [Everything on one Machine](docs/hub-deploy.md#everything-on-one-machine)
-for a laptop whose history must not leave it.
+- **As a user service** on macOS or Linux, no Docker: one command, after
+  [installing](#install) the binaries.
+- **In Docker**: the image `ghcr.io/tedkulp/agent-history-hub`, for
+  `linux/amd64` and `linux/arm64`.
 
-### Before you run it
+### As a user service
+
+```sh
+agent-history-hub service install
+```
+
+This installs and starts a launchd agent on macOS or a systemd user unit
+on Linux, next to the Collector's. Open `http://127.0.0.1:7878/`. The
+database lives in `~/.local/share/agent-history/hub`, with daily backups in
+`backups/` there.
+
+It listens on loopback only, which suits
+[everything on one Machine](docs/hub-deploy.md#everything-on-one-machine):
+a work laptop whose history must not leave it. For Collectors on other
+Machines to reach it, run
+`agent-history-hub service install --listen 0.0.0.0:7878`, but read the
+warning above and
+[Listening on the network](docs/hub-deploy.md#listening-on-the-network)
+first. Flags set the backup time, retention, log level and more, and a
+re-run keeps them; see
+[Running the Hub as a service](docs/hub-deploy.md#running-the-hub-as-a-service-no-docker).
+
+### In Docker
+
+Docker Compose and plain Docker both keep the database in `./data` and
+daily backups in `./backups`.
+
+#### Before you run it
 
 - **Local disk only.** `./data` must not be on NFS, SMB or any other
   network filesystem; SQLite corrupts or deadlocks there.
@@ -87,7 +160,7 @@ for a laptop whose history must not leave it.
   with `-e` on `docker run`.
   [All settings](docs/hub-deploy.md#configuration)
 
-### Docker Compose
+#### Compose
 
 Save this as `compose.yaml` (it is the [`compose.yaml`](compose.yaml) in
 this repo):
@@ -119,7 +192,7 @@ docker compose ps        # STATUS shows "healthy" once the Hub is ready
 The healthcheck is built into the image, so `compose.yaml` doesn't need
 one.
 
-### Plain Docker
+#### Plain Docker
 
 ```sh
 mkdir -p data backups
@@ -130,7 +203,7 @@ docker ps --filter name=agent-history-hub   # STATUS shows "(healthy)" once the 
 Either way, open `http://<host>:8080/`. That address is the `--hub` you
 give each Collector.
 
-### Image tags
+#### Image tags
 
 | Tag | Points at |
 |---|---|
@@ -141,9 +214,9 @@ give each Collector.
 Pin `vX.Y`: you get bug fixes with each pull, and move to a new minor
 version only when you change the tag.
 
-### Upgrade
+#### Upgrade the image
 
-Upgrade the Hub before the Collectors. With Compose:
+With Compose:
 
 ```sh
 docker compose pull && docker compose up -d
@@ -188,54 +261,24 @@ Results link to each session's page in the web UI, built from the address
 the agent used. Behind a reverse proxy, set `AGENT_HISTORY_PUBLIC_URL`
 (see [docs/hub-deploy.md](docs/hub-deploy.md)).
 
-## Install the Collector
+## Set up the Collector
 
-On each macOS or Linux machine, download the latest release into a
-directory on your `PATH`, then set it up:
+On each Machine, after [installing](#install), point the Collector at the
+Hub:
 
 ```sh
-os=$(uname -s | tr '[:upper:]' '[:lower:]')
-arch=$(uname -m); case $arch in x86_64) arch=amd64;; aarch64) arch=arm64;; esac
-curl -fsSL "https://github.com/tedkulp/agent-history/releases/latest/download/agent-history_${os}_${arch}.tar.gz" | tar -xz agent-history
-mkdir -p ~/.local/bin && install -m 755 agent-history ~/.local/bin/
 agent-history init --hub http://<host>:8080
 ```
 
 `init` writes `~/.config/agent-history/collector.toml`, registers the
-machine with the Hub, and installs a launchd or systemd user service that
-runs `~/.local/bin/agent-history` and keeps shipping new history in the
-background. Check on it with:
+Machine with the Hub, and installs a launchd or systemd user service that
+keeps shipping new history in the background. For a Hub running as a user
+service on the same Machine, the address is `http://127.0.0.1:7878`. Check
+on it with:
 
 ```sh
 agent-history status
 ```
-
-To upgrade, download the new release the same way and replace the file
-with `install -m 755` (or `mv`). Never `cp` over it: Linux refuses to
-overwrite a running binary ("text file busy"), and on macOS an in-place
-overwrite can break it. The running service restarts itself onto the new
-version within one rescan.
-
-On macOS, use `curl` as above rather than a browser: a browser download is
-quarantined, and Gatekeeper refuses to run the unsigned binary. If you did
-use a browser, clear it with `xattr -d com.apple.quarantine agent-history`.
-
-### With mise
-
-[mise](https://mise.jdx.dev) works too:
-
-```sh
-mise use -g github:tedkulp/agent-history
-agent-history init --hub http://<host>:8080
-```
-
-The service then runs mise's shim, and `mise upgrade` upgrades it; the
-running service restarts itself onto the new version.
-
-`init` and `service install` pick the mise shim when it exists, otherwise
-the binary you ran, so after moving from mise to a manual install, remove
-the shim (`mise uninstall github:tedkulp/agent-history`) before running
-`init` again. Pass `--exec <path>` to choose another path.
 
 ### Keep a project off the Hub
 

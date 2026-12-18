@@ -1,8 +1,9 @@
 // Package service writes and controls a per-user service definition for one
 // of the project's programs, the Collector or the Hub: a launchd agent on
 // macOS, a systemd user unit on Linux (collector.md §4.8, hub.md §2.7). The
-// definition runs a stable path, the mise shim or the binary's own path,
-// never a versioned mise install path, so it survives an upgrade.
+// definition runs a stable path, the mise shim, the Homebrew link or the
+// binary's own path, never a versioned mise or Homebrew install path, so it
+// survives an upgrade.
 package service
 
 import (
@@ -119,7 +120,8 @@ func miseDataDir(getenv func(string) string, home string) string {
 // shim when it exists, else self, the running binary's own path. The shim
 // comes first because under mise self is a versioned install directory that
 // an upgrade removes; for the same reason self inside mise's installs
-// directory is refused.
+// directory is refused. Under a Homebrew cask self is likewise a versioned
+// Caskroom directory, so the cask's <prefix>/bin link is used instead.
 func (p Program) DefaultExec(getenv func(string) string, home, self string) (string, error) {
 	shim := p.ShimPath(getenv, home)
 	if _, err := os.Stat(shim); err == nil {
@@ -130,7 +132,32 @@ func (p Program) DefaultExec(getenv func(string) string, home, self string) (str
 	if within(self, filepath.Join(miseDataDir(getenv, home), "installs")) {
 		return "", fmt.Errorf("%s is a versioned mise install that an upgrade removes, and there is no mise shim at %s: pass --exec <path> with a path that stays put", self, shim)
 	}
+	if link, ok := caskroomLink(self, p.Name); ok {
+		if _, err := os.Stat(link); err != nil {
+			return "", fmt.Errorf("%s is a versioned Homebrew install that an upgrade removes, and there is no Homebrew link at %s: pass --exec <path> with a path that stays put", self, link)
+		}
+		return link, nil
+	}
 	return self, nil
+}
+
+// caskName is the Homebrew cask that installs both programs.
+const caskName = "agent-history"
+
+// caskroomLink reports whether self, with symlinks resolved, is a binary in
+// a versioned Homebrew cask directory, <prefix>/Caskroom/agent-history/<version>/<name>,
+// and if so returns the link Homebrew keeps across upgrades, <prefix>/bin/<name>.
+func caskroomLink(self, name string) (string, bool) {
+	if r, err := filepath.EvalSymlinks(self); err == nil {
+		self = r
+	}
+	version := filepath.Dir(self)
+	cask := filepath.Dir(version)
+	caskroom := filepath.Dir(cask)
+	if filepath.Base(self) != name || filepath.Base(cask) != caskName || filepath.Base(caskroom) != "Caskroom" {
+		return "", false
+	}
+	return filepath.Join(filepath.Dir(caskroom), "bin", name), true
 }
 
 // ResolveExec is the path the service runs: exe made absolute when given,
