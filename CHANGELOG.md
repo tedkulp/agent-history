@@ -25,6 +25,7 @@ One version covers the Collector and the Hub together (see
 - `agent-history-hub backup` and `reparse` stop with an error when there is no `hub.db` in the data directory, instead of creating an empty one.
 - Claude Code's `api-request-route` lines no longer raise unknown-type Parse warnings.
 - Claude Code's `call-started` line no longer raises an unknown-type Parse warning.
+- `agent-history-hub service install` can now set the backup time (or `--backup-at off`), backup retention, log level, public URL and minimum Collector version, and a re-install keeps them.
 
 ## [0.13.4] - 2026-11-27
 

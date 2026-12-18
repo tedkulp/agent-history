@@ -12,6 +12,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"maps"
@@ -343,6 +344,89 @@ func InstalledExec(path string) (string, error) {
 		return "", fmt.Errorf("no program in %s", path)
 	}
 	return exe, nil
+}
+
+// InstalledEnv reads the variables the definition at path sets, HOME
+// included. A variable set to "" is present with value "". It returns an
+// error wrapping fs.ErrNotExist when no definition is installed.
+func InstalledEnv(path string) (map[string]string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if strings.HasSuffix(path, ".plist") {
+		return plistEnv(b)
+	}
+	return unitEnv(b), nil
+}
+
+// plistEnv is the EnvironmentVariables dict.
+func plistEnv(b []byte) (map[string]string, error) {
+	env := map[string]string{}
+	dec := xml.NewDecoder(bytes.NewReader(b))
+	dec.Strict = false
+	var text strings.Builder
+	var key string
+	afterEnvKey, inEnv := false, false
+	for {
+		tok, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			return env, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			text.Reset()
+			if t.Name.Local == "dict" && afterEnvKey {
+				inEnv = true
+			}
+			afterEnvKey = false
+		case xml.CharData:
+			text.Write(t)
+		case xml.EndElement:
+			switch {
+			case t.Name.Local == "dict" && inEnv:
+				return env, nil
+			case t.Name.Local == "key" && inEnv:
+				key = text.String()
+			case t.Name.Local == "string" && inEnv:
+				env[key] = text.String()
+			case t.Name.Local == "key":
+				afterEnvKey = text.String() == "EnvironmentVariables"
+			}
+		}
+	}
+}
+
+// unitEnv is the Environment= lines, undoing Unit's quoting.
+func unitEnv(b []byte) map[string]string {
+	env := map[string]string{}
+	for line := range strings.Lines(string(b)) {
+		v, ok := strings.CutPrefix(strings.TrimRight(line, "\r\n"), "Environment=")
+		if !ok {
+			continue
+		}
+		if rest, quoted := strings.CutPrefix(v, `"`); quoted {
+			var w strings.Builder
+			for i := 0; i < len(rest); i++ {
+				c := rest[i]
+				if c == '\\' && i+1 < len(rest) {
+					i++
+					c = rest[i]
+				} else if c == '"' {
+					break
+				}
+				w.WriteByte(c)
+			}
+			v = w.String()
+		}
+		if k, val, ok := strings.Cut(strings.ReplaceAll(v, "%%", "%"), "="); ok {
+			env[k] = val
+		}
+	}
+	return env
 }
 
 // plistExec is the first string of ProgramArguments.

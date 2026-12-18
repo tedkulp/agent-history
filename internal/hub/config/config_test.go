@@ -217,3 +217,29 @@ func TestEveryInvalidSettingIsReported(t *testing.T) {
 		t.Errorf("error %v does not name both settings", err)
 	}
 }
+
+func TestCheckValidatesOneSettingAsServeDoes(t *testing.T) {
+	for _, c := range []struct {
+		env, v string
+		ok     bool
+	}{
+		{"AGENT_HISTORY_BACKUP_AT", "04:30", true},
+		{"AGENT_HISTORY_BACKUP_AT", "", true},
+		{"AGENT_HISTORY_BACKUP_AT", "3am", false},
+		{"AGENT_HISTORY_BACKUP_KEEP", "14", true},
+		{"AGENT_HISTORY_BACKUP_KEEP", "-1", false},
+		{"AGENT_HISTORY_LOG_LEVEL", "DEBUG", true},
+		{"AGENT_HISTORY_LOG_LEVEL", "loud", false},
+		{"AGENT_HISTORY_PUBLIC_URL", "https://hub.example", true},
+		{"AGENT_HISTORY_PUBLIC_URL", "ftp://x", false},
+		{"AGENT_HISTORY_MIN_COLLECTOR_VERSION", "0.9.0", true},
+		{"AGENT_HISTORY_MIN_COLLECTOR_VERSION", "nine", false},
+	} {
+		if err := Check(c.env, c.v); (err == nil) != c.ok {
+			t.Errorf("Check(%s, %q) = %v, want ok %v", c.env, c.v, err, c.ok)
+		}
+	}
+	if err := Check("AGENT_HISTORY_NOPE", "x"); err == nil {
+		t.Error("no error for an unknown setting")
+	}
+}
