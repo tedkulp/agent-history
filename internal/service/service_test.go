@@ -6,6 +6,7 @@ import (
 	"flag"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -420,6 +421,54 @@ func TestInstalledExecRoundTrips(t *testing.T) {
 	os.WriteFile(bad, []byte("[Service]\n"), 0o644)
 	if _, err := InstalledExec(bad); err == nil {
 		t.Fatal("no error for a definition without ExecStart")
+	}
+}
+
+func TestInstalledEnvRoundTrips(t *testing.T) {
+	dir := t.TempDir()
+	env := map[string]string{
+		"AGENT_HISTORY_DATA":       `/srv/my hub/"q"/it's\back`,
+		"AGENT_HISTORY_BACKUP_DIR": "/srv/100%/$HOME/a&b/<bk>",
+		"AGENT_HISTORY_LISTEN":     "0.0.0.0:9000",
+		"XDG_STATE_HOME":           "/s;t",
+	}
+	d := Definition{Exec: "/x/agent-history-hub", Home: "/home/ted", LogPath: "/h/hub.log", Env: env}
+	want := maps.Clone(env)
+	want["HOME"] = "/home/ted"
+	want[ServiceEnv] = "1"
+	for name, b := range map[string][]byte{"a.plist": Hub.Plist(d), "a.service": Hub.Unit(d)} {
+		p := filepath.Join(dir, name)
+		os.WriteFile(p, b, 0o644)
+		got, err := InstalledEnv(p)
+		if err != nil || !maps.Equal(got, want) {
+			t.Fatalf("%s: env %v, %v; want %v", name, got, err, want)
+		}
+	}
+	if _, err := InstalledEnv(filepath.Join(dir, "missing.service")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("missing definition: err %v, want ErrNotExist", err)
+	}
+	for name, body := range map[string]string{
+		"bad.plist":   "<plist><dict><key>EnvironmentVariables</key><dict><key>A</key>",
+		"bad.service": "[Service]\nEnvironment=\"A=unterminated\n",
+	} {
+		p := filepath.Join(dir, name)
+		os.WriteFile(p, []byte(body), 0o644)
+		if _, err := InstalledEnv(p); err == nil || !strings.Contains(err.Error(), p) {
+			t.Fatalf("%s: err %v, want one naming %s", name, err, p)
+		}
+	}
+}
+
+func TestInstalledEnvKeepsAnEmptyValue(t *testing.T) {
+	dir := t.TempDir()
+	d := Definition{Exec: "/x", Home: "/h", LogPath: "/h/hub.log", Env: map[string]string{"AGENT_HISTORY_BACKUP_AT": ""}}
+	for name, b := range map[string][]byte{"a.plist": Hub.Plist(d), "a.service": Hub.Unit(d)} {
+		p := filepath.Join(dir, name)
+		os.WriteFile(p, b, 0o644)
+		env, err := InstalledEnv(p)
+		if v, ok := env["AGENT_HISTORY_BACKUP_AT"]; err != nil || !ok || v != "" {
+			t.Fatalf("%s: AGENT_HISTORY_BACKUP_AT read as %q, %v, %v; want present and empty", name, v, ok, err)
+		}
 	}
 }
 

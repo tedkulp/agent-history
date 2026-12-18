@@ -12,6 +12,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"maps"
@@ -389,31 +390,128 @@ func unitExec(b []byte) (string, bool) {
 		if !ok {
 			continue
 		}
-		var word string
-		if rest, quoted := strings.CutPrefix(v, `"`); quoted {
-			var w strings.Builder
-			for i := 0; i < len(rest); i++ {
-				switch c := rest[i]; {
-				case c == '\\' && i+1 < len(rest):
-					i++
-					w.WriteByte(rest[i])
-				case c == '"':
-					word, ok = w.String(), true
-					i = len(rest)
-				default:
-					w.WriteByte(c)
-				}
-			}
-			if !ok {
-				return "", false
-			}
-		} else {
-			word, _, _ = strings.Cut(v, " ")
+		word, _, ok := systemdUnquote(v)
+		if !ok {
+			return "", false
 		}
 		word = strings.ReplaceAll(word, "$$", "$")
 		return strings.ReplaceAll(word, "%%", "%"), word != ""
 	}
 	return "", false
+}
+
+// systemdUnquote splits off the first word of v, undoing systemdQuote's
+// double quotes and backslashes but not its %% escape. ok is false for an
+// unterminated quote.
+func systemdUnquote(v string) (word, rest string, ok bool) {
+	q, quoted := strings.CutPrefix(v, `"`)
+	if !quoted {
+		word, rest, _ = strings.Cut(v, " ")
+		return word, strings.TrimLeft(rest, " "), true
+	}
+	var w strings.Builder
+	for i := 0; i < len(q); i++ {
+		switch c := q[i]; {
+		case c == '\\' && i+1 < len(q):
+			i++
+			w.WriteByte(q[i])
+		case c == '"':
+			return w.String(), strings.TrimLeft(q[i+1:], " "), true
+		default:
+			w.WriteByte(c)
+		}
+	}
+	return "", "", false
+}
+
+// InstalledEnv reads the variables the definition at path sets, as Unit's
+// Environment= lines or Plist's EnvironmentVariables write them, so a new
+// install can keep the installed settings. It returns an error wrapping
+// fs.ErrNotExist when no definition is installed, and an error naming path
+// when the definition can't be parsed.
+func InstalledEnv(path string) (map[string]string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var env map[string]string
+	if strings.HasSuffix(path, ".plist") {
+		env, err = plistEnv(b)
+	} else {
+		env, err = unitEnv(b)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("parsing %s: %w", path, err)
+	}
+	return env, nil
+}
+
+// plistEnv is the EnvironmentVariables dict's keys and strings.
+func plistEnv(b []byte) (map[string]string, error) {
+	env := map[string]string{}
+	dec := xml.NewDecoder(bytes.NewReader(b))
+	// depth counts open elements; envDepth is the EnvironmentVariables
+	// dict's, 0 outside it.
+	var depth, envDepth int
+	var text strings.Builder
+	var lastKey string
+	for {
+		tok, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			if depth != 0 {
+				return nil, errors.New("unexpected end of plist")
+			}
+			return env, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			depth++
+			text.Reset()
+			if t.Name.Local == "dict" && envDepth == 0 && lastKey == "EnvironmentVariables" && depth > 2 {
+				envDepth = depth
+			}
+		case xml.CharData:
+			text.Write(t)
+		case xml.EndElement:
+			switch {
+			case depth == envDepth:
+				envDepth = 0
+				lastKey = ""
+			case t.Name.Local == "key":
+				lastKey = text.String()
+			case t.Name.Local == "string" && envDepth != 0 && depth == envDepth+1:
+				env[lastKey] = text.String()
+			}
+			depth--
+		}
+	}
+}
+
+// unitEnv is the variables of the Environment= lines, undoing Unit's
+// quoting.
+func unitEnv(b []byte) (map[string]string, error) {
+	env := map[string]string{}
+	for line := range strings.Lines(string(b)) {
+		v, ok := strings.CutPrefix(strings.TrimRight(line, "\r\n"), "Environment=")
+		if !ok {
+			continue
+		}
+		for v != "" {
+			var word string
+			if word, v, ok = systemdUnquote(v); !ok {
+				return nil, fmt.Errorf("unterminated quote in %q", line)
+			}
+			k, val, ok := strings.Cut(strings.ReplaceAll(word, "%%", "%"), "=")
+			if !ok {
+				return nil, fmt.Errorf("no = in %q", line)
+			}
+			env[k] = val
+		}
+	}
+	return env, nil
 }
 
 // ExecVersion runs `<exe> version` and returns what it prints.

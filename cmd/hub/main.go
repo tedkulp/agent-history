@@ -47,7 +47,10 @@ commands:
   reparse     --all | --source <source> | --session <id>
               queue Sessions to be parsed again by the running Hub
   service     install [--exec <path>] [--listen <addr>] [--data <dir>]
-              [--backup-dir <dir>] | uninstall | start | stop | restart | status
+              [--backup-dir <dir>] [--backup-at <HH:MM|off>] [--backup-keep <n>]
+              [--log-level <level>] [--public-url <url>]
+              [--min-collector-version <version>]
+              | uninstall | start | stop | restart | status
               run the Hub as a launchd or systemd user service
   version     print the version
 `
