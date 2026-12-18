@@ -13,7 +13,7 @@ One version covers the Collector and the Hub together (see
 
 - The Hub binary `agent-history-hub` now ships in the release archives for macOS and Linux, next to `agent-history`.
 - The Hub catches up a missed daily backup within an hour of waking or starting.
-- `agent-history-hub service install` runs the Hub as a launchd or systemd user service, listening on `127.0.0.1:7878`.
+- `agent-history-hub service install` runs the Hub as a launchd or systemd user service, listening on `127.0.0.1:7878`. Its flags also set the backup time (or `--backup-at off`), backup retention, log level, public URL and minimum Collector version, and a re-install keeps them.
 - A Hub running as a service restarts itself after its binary is upgraded.
 
 ### Changed

@@ -195,6 +195,18 @@ func Parse(args []string, lookupEnv func(string) (string, bool)) (Config, error)
 	return c, nil
 }
 
+// Check validates v as the value of the setting read from env var envVar,
+// as Parse does, so `service install` refuses what `serve` would. The
+// error doesn't name the setting: the caller knows where v came from.
+func Check(envVar, v string) error {
+	for _, s := range settings {
+		if s.env == envVar {
+			return s.parse(v, &Config{})
+		}
+	}
+	return fmt.Errorf("unknown setting %s", envVar)
+}
+
 // splitListen splits a listen address into host and numeric port.
 func splitListen(listen string) (host, port string, err error) {
 	host, port, err = net.SplitHostPort(listen)

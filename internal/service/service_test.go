@@ -459,6 +459,19 @@ func TestInstalledEnvRoundTrips(t *testing.T) {
 	}
 }
 
+func TestInstalledEnvKeepsAnEmptyValue(t *testing.T) {
+	dir := t.TempDir()
+	d := Definition{Exec: "/x", Home: "/h", LogPath: "/h/hub.log", Env: map[string]string{"AGENT_HISTORY_BACKUP_AT": ""}}
+	for name, b := range map[string][]byte{"a.plist": Hub.Plist(d), "a.service": Hub.Unit(d)} {
+		p := filepath.Join(dir, name)
+		os.WriteFile(p, b, 0o644)
+		env, err := InstalledEnv(p)
+		if v, ok := env["AGENT_HISTORY_BACKUP_AT"]; err != nil || !ok || v != "" {
+			t.Fatalf("%s: AGENT_HISTORY_BACKUP_AT read as %q, %v, %v; want present and empty", name, v, ok, err)
+		}
+	}
+}
+
 func TestExecVersion(t *testing.T) {
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "agent-history")
